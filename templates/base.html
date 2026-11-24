@@ -13,14 +13,15 @@
 </head>
 
 <body>
+<header>
+    <nav class="navbar navbar-dark bg-dark px-4">
+        <a class="navbar-brand">
+            Resource Allocation
+        </a>
+    </nav>
+</header>
 
-<nav class="navbar navbar-dark bg-dark px-4">
-    <a class="navbar-brand" href="{% url 'resource_list' %}">
-        Resource Allocation
-    </a>
-</nav>
-
-<div class="container mt-4">
+<main class="container mt-4">
 
     {% if messages %}
         {% for message in messages %}
@@ -33,7 +34,18 @@
     {% block content %}
     {% endblock %}
 
-</div>
+</main>
+
+<footer class="bg-dark text-white py-3 mt-auto">
+    <div class="container text-center">
+        <p class="mb-1">
+            &copy; 2026 Resource Allocator. All Rights Reserved.
+        </p>
+        <small class="text-secondary">
+            Designed and Developed by Resource Allocator Team
+        </small>
+    </div>
+</footer>
 
 </body>
 </html>

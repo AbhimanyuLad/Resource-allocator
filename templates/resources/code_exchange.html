@@ -1,0 +1,62 @@
+
+{% extends 'base.html' %}
+
+{% block title %}Resource Details{% endblock %}
+
+{% block content %}
+<script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+<div class="container mt-5">
+    <div class="card shadow p-4" style="max-width: 600px; margin: auto;">
+        <h3>Resource Exchange</h3>
+        <form id="resourceForm" class="mt-4" method="post" enctype="multipart/form-data">
+
+            {% csrf_token %}
+
+            <div class="mb-3">
+                <label class="form-label" for="name">Name</label>
+                <input type="text" class="form-control" id="name" required>
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label" for="description">Description</label>
+                <input type="text" class="form-control" id="description" required>
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label" for="unit">Unit</label>
+                <input type="text" class="form-control" id="unit" required>
+            </div>
+
+            <div class="mb-3 form-check">
+                <input type="checkbox" class="form-check-input" id="is_active" checked>
+                <label class="form-check-label" for="is_active">Is Active</label>
+            </div>
+
+
+            <label class="form-label fw-bold" for="excelFile">Upload Trade Excel</label>
+            <input type="file" id="excelFile" class="form-control mb-3" accept=".xlsx,.xls" required>
+
+            <button type="submit" id="uploadBtn" class="btn btn-primary w-100">Upload and Process</button>
+
+        </form>
+        <hr>
+
+        <h5>Processing Status</h5>
+
+        <p id="status">Waiting for submission...</p>
+
+        <div class="progress mb-3">
+            <div id="progressBar" class="progress-bar"
+                 style="width: 0%">0%</div>
+        </div>
+
+        <p id="counter">0 / 0 rows processed</p>
+
+    </div>
+</div>
+<br><br>
+<script src="/static/js/codeExchange.js"></script>
+
+
+{% endblock %}
+
