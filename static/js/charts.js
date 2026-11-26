@@ -1,10 +1,11 @@
 import { MAX_CHART_POINTS } from "./state.js";
-import { fmtShortTime } from "./utils.js";
+import { themeTokens, onThemeChange } from "./theme.js";
+import { fmtShortTime, hexToRgba } from "./utils.js";
 
 let memoryChart = null;
 let throughputChart = null;
 
-function baseOptions() {
+function baseOptions(tokens) {
     return {
         responsive: true,
         maintainAspectRatio: false,
@@ -13,13 +14,13 @@ function baseOptions() {
         plugins: {
             legend: { display: false },
             tooltip: {
-                backgroundColor: "rgba(10, 15, 22, 0.95)",
-                borderColor: "#243448",
+                backgroundColor: tokens.surface,
+                borderColor: tokens.border,
                 borderWidth: 1,
-                titleColor: "#dbe7f3",
-                bodyColor: "#a9bbcd",
-                titleFont: { family: "JetBrains Mono", size: 9 },
-                bodyFont: { family: "JetBrains Mono", size: 9 },
+                titleColor: tokens.text,
+                bodyColor: tokens.muted,
+                titleFont: { family: tokens.mono, size: 9 },
+                bodyFont: { family: tokens.mono, size: 9 },
                 padding: 8,
                 displayColors: false,
             },
@@ -32,11 +33,11 @@ function baseOptions() {
             y: {
                 beginAtZero: true,
                 border: { display: false },
-                grid: { color: "rgba(29, 42, 58, 0.55)" },
+                grid: { color: hexToRgba(tokens.grid, 0.55) },
                 ticks: {
-                    color: "#5a6b7e",
+                    color: tokens.dim,
                     maxTicksLimit: 4,
-                    font: { family: "JetBrains Mono", size: 8 },
+                    font: { family: tokens.mono, size: 8 },
                 },
             },
         },
@@ -46,8 +47,9 @@ function baseOptions() {
 export function initCharts() {
     if (!window.Chart) return;
 
-    window.Chart.defaults.color = "#8093a8";
-    window.Chart.defaults.font.family = "JetBrains Mono";
+    const tokens = themeTokens();
+    window.Chart.defaults.color = tokens.muted;
+    window.Chart.defaults.font.family = tokens.mono;
 
     const memoryCanvas = document.getElementById("memoryChart");
     const throughputCanvas = document.getElementById("throughputChart");
@@ -61,8 +63,8 @@ export function initCharts() {
                 {
                     label: "RSS",
                     data: [],
-                    borderColor: "#5bd7ff",
-                    backgroundColor: "rgba(91, 215, 255, 0.08)",
+                    borderColor: tokens.cyan,
+                    backgroundColor: hexToRgba(tokens.cyan, 0.08),
                     fill: false,
                     tension: 0.35,
                     pointRadius: 0,
@@ -71,8 +73,8 @@ export function initCharts() {
                 {
                     label: "Py heap",
                     data: [],
-                    borderColor: "#a78bfa",
-                    backgroundColor: "rgba(167, 139, 250, 0.06)",
+                    borderColor: tokens.violet,
+                    backgroundColor: hexToRgba(tokens.violet, 0.06),
                     fill: false,
                     tension: 0.35,
                     pointRadius: 0,
@@ -80,7 +82,7 @@ export function initCharts() {
                 },
             ],
         },
-        options: baseOptions(),
+        options: baseOptions(tokens),
     });
 
     throughputChart = new window.Chart(throughputCanvas, {
@@ -91,8 +93,8 @@ export function initCharts() {
                 {
                     label: "trades / sec",
                     data: [],
-                    backgroundColor: "rgba(255, 200, 87, 0.55)",
-                    hoverBackgroundColor: "rgba(255, 200, 87, 0.8)",
+                    backgroundColor: hexToRgba(tokens.amber, 0.55),
+                    hoverBackgroundColor: hexToRgba(tokens.amber, 0.8),
                     borderRadius: 2,
                     borderWidth: 0,
                     barPercentage: 0.8,
@@ -100,8 +102,44 @@ export function initCharts() {
                 },
             ],
         },
-        options: baseOptions(),
+        options: baseOptions(tokens),
     });
+
+    applyChartTheme();
+    onThemeChange(applyChartTheme);
+}
+
+function applyChartTheme() {
+    if (!memoryChart && !throughputChart) return;
+    const tokens = themeTokens();
+    if (window.Chart) {
+        window.Chart.defaults.color = tokens.muted;
+        window.Chart.defaults.font.family = tokens.mono;
+    }
+    for (const chart of [memoryChart, throughputChart]) {
+        if (!chart) continue;
+        chart.options.plugins.tooltip.backgroundColor = tokens.surface;
+        chart.options.plugins.tooltip.borderColor = tokens.border;
+        chart.options.plugins.tooltip.titleColor = tokens.text;
+        chart.options.plugins.tooltip.bodyColor = tokens.muted;
+        chart.options.plugins.tooltip.titleFont.family = tokens.mono;
+        chart.options.plugins.tooltip.bodyFont.family = tokens.mono;
+        chart.options.scales.y.grid.color = hexToRgba(tokens.grid, 0.55);
+        chart.options.scales.y.ticks.color = tokens.dim;
+        chart.options.scales.y.ticks.font.family = tokens.mono;
+    }
+    if (memoryChart) {
+        memoryChart.data.datasets[0].borderColor = tokens.cyan;
+        memoryChart.data.datasets[0].backgroundColor = hexToRgba(tokens.cyan, 0.08);
+        memoryChart.data.datasets[1].borderColor = tokens.violet;
+        memoryChart.data.datasets[1].backgroundColor = hexToRgba(tokens.violet, 0.06);
+        memoryChart.update("none");
+    }
+    if (throughputChart) {
+        throughputChart.data.datasets[0].backgroundColor = hexToRgba(tokens.amber, 0.55);
+        throughputChart.data.datasets[0].hoverBackgroundColor = hexToRgba(tokens.amber, 0.8);
+        throughputChart.update("none");
+    }
 }
 
 export function pushTelemetry(sample, tradesPerSecond) {

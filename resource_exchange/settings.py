@@ -78,6 +78,7 @@ TEMPLATES = [
         "OPTIONS": {
             "context_processors": [
                 "django.template.context_processors.request",
+                "django.template.context_processors.csrf",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
             ],
@@ -151,9 +152,22 @@ CHANNEL_LAYERS = {
 # Resource Exchange simulation
 # ---------------------------------------------------------------------------
 EXCHANGE_TELEMETRY_INTERVAL_MS = env_int("EXCHANGE_TELEMETRY_INTERVAL_MS", 500)
+EXCHANGE_TELEMETRY_SAMPLE_SECONDS = env_int("EXCHANGE_TELEMETRY_SAMPLE_SECONDS", 1)
 EXCHANGE_ENABLE_TRACEMALLOC = env_bool("EXCHANGE_ENABLE_TRACEMALLOC", True)
 EXCHANGE_BOOK_DEPTH = env_int("EXCHANGE_BOOK_DEPTH", 12)
 EXCHANGE_HEAP_VIEW_LIMIT = env_int("EXCHANGE_HEAP_VIEW_LIMIT", 15)
+
+# Live-vs-lab routing. Files above either threshold are sent to the Data Lab.
+EXCHANGE_LIVE_ROW_LIMIT = env_int("EXCHANGE_LIVE_ROW_LIMIT", 5000)
+EXCHANGE_LIVE_FILE_SIZE_MB = env_int("EXCHANGE_LIVE_FILE_SIZE_MB", 2)
+
+# Data Lab
+EXCHANGE_LAB_MAX_ORDERS = env_int("EXCHANGE_LAB_MAX_ORDERS", 250000)
+EXCHANGE_LAB_MAX_UPLOAD_MB = env_int("EXCHANGE_LAB_MAX_UPLOAD_MB", 50)
+EXCHANGE_LAB_JOB_TTL_MINUTES = env_int("EXCHANGE_LAB_JOB_TTL_MINUTES", 60)
+EXCHANGE_LAB_MAX_JOBS = env_int("EXCHANGE_LAB_MAX_JOBS", 5)
+EXCHANGE_MARKET_BUCKETS = env_int("EXCHANGE_MARKET_BUCKETS", 120)
+EXCHANGE_MARKET_PRICE_BINS = env_int("EXCHANGE_MARKET_PRICE_BINS", 28)
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 

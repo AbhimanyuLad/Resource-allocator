@@ -3,6 +3,17 @@ import { MinHeap } from "./heap.js";
 import { parseOrdersWorkbook } from "./excel.js";
 import { createSocket } from "./socket.js";
 import { initCharts, pushTelemetry, resetCharts } from "./charts.js";
+import { getConfig } from "./config.js";
+import { analyzeUpload } from "./lab.js";
+import { openLiveReport } from "./report.js";
+import {
+    LiveMarketData,
+    mountMarketChart,
+    renderMarketTable,
+} from "./market.js";
+import "./theme.js";
+import "./info.js";
+import { getView } from "./view.js";
 import {
     appendTradeRows,
     clearTape,
@@ -14,9 +25,12 @@ import {
     renderStaging,
     renderTelemetry,
 } from "./render.js";
-import { fmtClock, todayLocalISO, toast } from "./utils.js";
+import { fmtClock, fmtInt, todayLocalISO, toast } from "./utils.js";
 
 let socket = null;
+let marketChart = null;
+let marketDrawPending = false;
+let marketTableVisible = false;
 
 const compareRows = (a, b) =>
     a.timestampMs - b.timestampMs || a.rowNumber - b.rowNumber;
@@ -26,9 +40,20 @@ const compareRows = (a, b) =>
    -------------------------------------------------------------------------- */
 
 function init() {
+    const config = getConfig();
     el.sessionDate.value = todayLocalISO();
     initCharts();
     populateResourceSelect([], "");
+    marketChart = mountMarketChart({
+        canvas: el.marketCanvas,
+        tooltip: el.marketTooltip,
+        emptyText: "No trades in this run yet.",
+    });
+    if (el.routingHint) {
+        el.routingHint.textContent = `Files above ${fmtInt(
+            config.liveRowLimit
+        )} orders or ${config.liveFileSizeMb} MB switch to the Data Lab automatically.`;
+    }
     wireEvents();
 
     socket = createSocket({
@@ -138,6 +163,18 @@ function handleAck(data) {
     if (data.heap) state.heaps.set(data.heap.resource, data.heap);
     if (data.trades?.length) {
         appendTradeRows(data.trades, data.book?.resource);
+        if (state.market) {
+            const side = data.order?.side || state.currentRow?.side || "BUY";
+            data.trades.forEach((trade) => {
+                state.market.addTrade(data.book.resource, {
+                    timestampMs: Date.parse(trade.simulated_at),
+                    price: trade.price,
+                    quantity: trade.quantity,
+                    side,
+                });
+            });
+            scheduleMarketDraw();
+        }
     }
     if (data.metrics?.cumulative) {
         state.telemetry = {
@@ -203,6 +240,7 @@ function handleRunFinished(data) {
     state.playing = false;
     if (data.run?.id) state.runId = data.run.id;
     renderAll();
+    scheduleMarketDraw();
     toast("Run complete. Reset to replay.", "success");
 }
 
@@ -210,6 +248,7 @@ function handleBook(data) {
     if (data.book) state.books.set(data.book.resource, data.book);
     if (data.heap) state.heaps.set(data.heap.resource, data.heap);
     renderBook();
+    scheduleMarketDraw();
 }
 
 function handleError(data) {
@@ -245,6 +284,28 @@ async function handleFile(file, { silent = false } = {}) {
         return;
     }
 
+    const config = getConfig();
+    const liveSizeBytes = (config.liveFileSizeMb || 2) * 1024 * 1024;
+    if (file.size > liveSizeBytes) {
+        if (!file.name.toLowerCase().endsWith(".xlsx")) {
+            toast(
+                "Large .xls files cannot be analyzed. Save the workbook as .xlsx first.",
+                "error",
+                7000
+            );
+            if (el.fileInput) el.fileInput.value = "";
+            return;
+        }
+        const reason = `This workbook is ${(file.size / (1024 * 1024)).toFixed(
+            1
+        )} MB, above the ${config.liveFileSizeMb} MB live limit. Live replay sends one order at a time; switching to Data Lab batch analysis.`;
+        if (el.fileInput) el.fileInput.value = "";
+        state.file = null;
+        toast(reason, "info", 7000);
+        await analyzeUpload(file, reason);
+        return;
+    }
+
     if (state.started && !state.finished) {
         resetSimulation({ notify: false });
     }
@@ -260,6 +321,29 @@ async function handleFile(file, { silent = false } = {}) {
             defaultResource: el.defaultResource.value,
             sessionDate: el.sessionDate.value,
         });
+
+        if (result.rows.length > (config.liveRowLimit || 5000)) {
+            if (!file.name.toLowerCase().endsWith(".xlsx")) {
+                toast(
+                    "Large .xls files cannot be analyzed. Save the workbook as .xlsx first.",
+                    "error",
+                    7000
+                );
+                return;
+            }
+            const reason = `This workbook has ${fmtInt(
+                result.rows.length
+            )} orders, above the ${fmtInt(
+                config.liveRowLimit
+            )}-order live limit. One-at-a-time replay would be extremely slow; switching to Data Lab batch analysis.`;
+            toast(reason, "info", 7000);
+            state.busy = false;
+            state.file = null;
+            renderStatus();
+            await analyzeUpload(file, reason);
+            return;
+        }
+
         applyWorkbook(result);
 
         if (!silent) {
@@ -323,6 +407,7 @@ function resetRunState() {
     state.rowErrors = 0;
     state.books.clear();
     state.heaps.clear();
+    state.market = null;
     state.telemetry = null;
     state.history = [];
     state.lastTelemetryAt = 0;
@@ -332,6 +417,10 @@ function resetRunState() {
     state.rows.forEach((row) => state.staging.push(row));
     state.simTime = state.rows[0]?.timestampMs || 0;
     state.lastReal = performance.now();
+    marketTableVisible = false;
+    if (marketChart) marketChart.clear();
+    if (el.marketTable) el.marketTable.classList.add("is-hidden");
+    if (el.marketTableToggle) el.marketTableToggle.classList.remove("is-active");
 }
 
 function startSimulation() {
@@ -345,6 +434,7 @@ function startSimulation() {
     resetRunState();
     clearTape();
     resetCharts();
+    createLiveMarket();
 
     state.started = true;
     state.playing = true;
@@ -472,6 +562,57 @@ function setSpeed(value) {
 }
 
 /* --------------------------------------------------------------------------
+   Market map
+   -------------------------------------------------------------------------- */
+
+function createLiveMarket() {
+    const config = getConfig();
+    if (!state.rows.length) {
+        state.market = null;
+        return;
+    }
+    const first = state.rows[0].timestampMs;
+    const last = state.rows[state.rows.length - 1].timestampMs;
+    const duration = Math.max(1, last - first);
+    const bucketCount = config.marketBuckets || 120;
+    const bucketMs = Math.max(250, duration / bucketCount);
+    state.market = new LiveMarketData({
+        startMs: first,
+        bucketMs,
+        bucketCount,
+        priceBins: config.marketPriceBins || 28,
+    });
+}
+
+function marketTabActive() {
+    return el.marketView && !el.marketView.classList.contains("is-hidden");
+}
+
+function drawLiveMarket() {
+    if (!marketChart) return;
+    if (!marketTabActive()) return;
+    const market = state.market?.getMarket(state.selectedResource) || null;
+    marketChart.draw(market);
+    if (marketTableVisible) renderMarketTable(el.marketTable, market);
+}
+
+function scheduleMarketDraw() {
+    if (!marketTabActive() || marketDrawPending) return;
+    marketDrawPending = true;
+    setTimeout(() => {
+        marketDrawPending = false;
+        drawLiveMarket();
+    }, 180);
+}
+
+function toggleMarketTable() {
+    marketTableVisible = !marketTableVisible;
+    el.marketTable.classList.toggle("is-hidden", !marketTableVisible);
+    el.marketTableToggle.classList.toggle("is-active", marketTableVisible);
+    if (marketTableVisible) drawLiveMarket();
+}
+
+/* --------------------------------------------------------------------------
    Clock
    -------------------------------------------------------------------------- */
 
@@ -497,12 +638,14 @@ function frame(now) {
    UI wiring
    -------------------------------------------------------------------------- */
 
-function setView(view) {
+function setBookView(view) {
     el.tabs.forEach((tab) => {
         tab.classList.toggle("is-active", tab.dataset.view === view);
     });
     el.ladderView.classList.toggle("is-hidden", view !== "ladder");
     el.treeView.classList.toggle("is-hidden", view !== "tree");
+    el.marketView.classList.toggle("is-hidden", view !== "market");
+    if (view === "market") drawLiveMarket();
 }
 
 function wireEvents() {
@@ -542,13 +685,54 @@ function wireEvents() {
     el.resourceSelect.addEventListener("change", () => {
         state.selectedResource = el.resourceSelect.value;
         renderBook();
+        if (marketTabActive()) drawLiveMarket();
         if (state.connection === "connected" && state.selectedResource) {
             socket.send({ type: "book", resource: state.selectedResource });
         }
     });
 
     el.tabs.forEach((tab) => {
-        tab.addEventListener("click", () => setView(tab.dataset.view));
+        tab.addEventListener("click", () => setBookView(tab.dataset.view));
+    });
+
+    if (el.marketTableToggle) {
+        el.marketTableToggle.addEventListener("click", toggleMarketTable);
+    }
+
+    if (el.reportBtn) {
+        el.reportBtn.addEventListener("click", () => {
+            if (state.runId) openLiveReport(state.runId);
+            else toast("Run a simulation first to open a report.", "info");
+        });
+    }
+
+    if (el.tradeExportBtn) {
+        el.tradeExportBtn.addEventListener("click", () => {
+            if (!state.runId) {
+                toast("Run a simulation first to export trades.", "info");
+                return;
+            }
+            window.location.assign(`/api/runs/${state.runId}/trades.xlsx`);
+        });
+    }
+
+    document.addEventListener("re:viewchange", (event) => {
+        if (event.detail.view === "lab") {
+            if (state.playing) {
+                state.playing = false;
+                if (state.started && !state.finished) state.runStatus = "paused";
+                renderStatus();
+            }
+        } else {
+            renderAll();
+            if (marketTabActive()) requestAnimationFrame(drawLiveMarket);
+        }
+    });
+
+    document.addEventListener("re:themechange", () => {
+        renderBook();
+        renderStatus();
+        if (marketTabActive()) drawLiveMarket();
     });
 
     for (const input of [el.defaultResource, el.sessionDate]) {

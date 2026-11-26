@@ -7,6 +7,11 @@ const intFormatter = new Intl.NumberFormat("en-US", {
     maximumFractionDigits: 0,
 });
 
+const compactFormatter = new Intl.NumberFormat("en-US", {
+    notation: "compact",
+    maximumFractionDigits: 1,
+});
+
 export function pad(value, width = 2) {
     return String(value).padStart(width, "0");
 }
@@ -36,6 +41,62 @@ export function fmtMoney(value) {
 export function fmtInt(value) {
     const number = Number(value);
     return Number.isFinite(number) ? intFormatter.format(number) : "0";
+}
+
+export function fmtCompact(value) {
+    const number = Number(value);
+    return Number.isFinite(number) ? compactFormatter.format(number) : "0";
+}
+
+export function fmtSeconds(value) {
+    const number = Number(value);
+    if (!Number.isFinite(number)) return "—";
+    if (number < 1) return `${(number * 1000).toFixed(0)} ms`;
+    if (number < 60) return `${number.toFixed(2)} s`;
+    const minutes = Math.floor(number / 60);
+    const seconds = Math.round(number % 60);
+    return `${minutes}m ${seconds}s`;
+}
+
+export function fmtCompactMb(value) {
+    const number = Number(value);
+    return Number.isFinite(number) ? `${number.toFixed(1)} MB` : "—";
+}
+
+export function escapeHtml(value) {
+    return String(value ?? "").replace(/[&<>"']/g, (character) => {
+        switch (character) {
+            case "&": return "&amp;";
+            case "<": return "&lt;";
+            case ">": return "&gt;";
+            case '"': return "&quot;";
+            case "'": return "&#39;";
+            default: return character;
+        }
+    });
+}
+
+export function hexToRgba(hex, alpha = 1) {
+    const value = String(hex || "").trim().replace("#", "");
+    let normalized = value;
+    if (value.length === 3) {
+        normalized = value.split("").map((part) => part + part).join("");
+    }
+    if (!/^[0-9a-f]{6}$/i.test(normalized)) {
+        return `rgba(0, 0, 0, ${alpha})`;
+    }
+    const red = parseInt(normalized.slice(0, 2), 16);
+    const green = parseInt(normalized.slice(2, 4), 16);
+    const blue = parseInt(normalized.slice(4, 6), 16);
+    return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
+}
+
+export function toDateTimeLocal(date) {
+    const d = date instanceof Date ? date : new Date(date);
+    if (Number.isNaN(d.getTime())) return "";
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(
+        d.getHours()
+    )}:${pad(d.getMinutes())}`;
 }
 
 export function fmtMb(value) {

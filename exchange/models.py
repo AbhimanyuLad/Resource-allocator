@@ -143,3 +143,38 @@ class Trade(models.Model):
 
     def __str__(self) -> str:
         return f"Trade #{self.pk} - {self.transaction_reference}"
+
+
+class TelemetrySample(models.Model):
+    """A point-in-time process + matching snapshot for a live run report."""
+
+    run = models.ForeignKey(
+        Run, on_delete=models.CASCADE, related_name="samples"
+    )
+    sampled_at = models.DateTimeField(auto_now_add=True)
+
+    rss_mb = models.FloatField(default=0)
+    py_current_mb = models.FloatField(null=True, blank=True)
+    py_peak_mb = models.FloatField(null=True, blank=True)
+    cpu_percent = models.FloatField(default=0)
+    cpu_user_s = models.FloatField(default=0)
+    cpu_system_s = models.FloatField(default=0)
+    threads = models.PositiveIntegerField(default=0)
+
+    orders = models.PositiveIntegerField(default=0)
+    trades = models.PositiveIntegerField(default=0)
+    volume = models.PositiveIntegerField(default=0)
+    match_ms_avg = models.FloatField(default=0)
+    match_ms_p50 = models.FloatField(default=0)
+    match_ms_p95 = models.FloatField(default=0)
+    match_ms_p99 = models.FloatField(default=0)
+    match_ms_max = models.FloatField(default=0)
+    heap_ops = models.PositiveIntegerField(default=0)
+    book_orders = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["sampled_at"]
+        indexes = [models.Index(fields=["run", "sampled_at"])]
+
+    def __str__(self) -> str:
+        return f"Sample #{self.pk} - run {self.run_id} - {self.sampled_at:%H:%M:%S}"

@@ -21,6 +21,11 @@ class Metrics:
     heap_pushes: int = 0
     heap_pops: int = 0
     iterations: int = 0
+    latencies_ms: list[float] = None
+
+    def __post_init__(self) -> None:
+        if self.latencies_ms is None:
+            self.latencies_ms = []
 
     def reset(self) -> None:
         self.orders = 0
@@ -31,6 +36,7 @@ class Metrics:
         self.heap_pushes = 0
         self.heap_pops = 0
         self.iterations = 0
+        self.latencies_ms = []
 
     def record(self, result) -> None:
         self.orders += 1
@@ -41,6 +47,18 @@ class Metrics:
         self.heap_pushes += result.stats.pushes
         self.heap_pops += result.stats.pops
         self.iterations += result.stats.iterations
+        self.latencies_ms.append(result.stats.elapsed_ms)
+
+    @staticmethod
+    def _percentile(values: list[float], fraction: float) -> float:
+        if not values:
+            return 0.0
+        ordered = sorted(values)
+        index = min(
+            len(ordered) - 1,
+            max(0, int(round((len(ordered) - 1) * fraction))),
+        )
+        return ordered[index]
 
     def to_dict(self) -> dict:
         average = self.match_ms_total / self.orders if self.orders else 0.0
@@ -49,6 +67,9 @@ class Metrics:
             "trades": self.trades,
             "volume": self.volume,
             "match_ms_avg": round(average, 4),
+            "match_ms_p50": round(self._percentile(self.latencies_ms, 0.50), 4),
+            "match_ms_p95": round(self._percentile(self.latencies_ms, 0.95), 4),
+            "match_ms_p99": round(self._percentile(self.latencies_ms, 0.99), 4),
             "match_ms_max": round(self.match_ms_max, 4),
             "heap_pushes": self.heap_pushes,
             "heap_pops": self.heap_pops,
@@ -62,24 +83,35 @@ class ProcessTelemetry:
 
     def __init__(self) -> None:
         self.process = psutil.Process()
-        self.started = time.monotonic()
+        self.started = self.process.create_time()
+        self.peak_rss_mb = 0.0
         # Prime psutil's CPU counter; the first call always returns 0.0.
         self.process.cpu_percent(None)
 
     def snapshot(self) -> dict:
         memory = self.process.memory_info()
+        rss_mb = memory.rss / (1024 * 1024)
+        peak_bytes = getattr(memory, "peak_wset", 0) or memory.rss
+        peak_mb = peak_bytes / (1024 * 1024)
+        self.peak_rss_mb = max(self.peak_rss_mb, rss_mb, peak_mb)
+
         py_current = py_peak = None
         if tracemalloc.is_tracing():
             current, peak = tracemalloc.get_traced_memory()
             py_current = current / (1024 * 1024)
             py_peak = peak / (1024 * 1024)
 
+        cpu = self.process.cpu_times()
         return {
-            "rss_mb": round(memory.rss / (1024 * 1024), 2),
+            "rss_mb": round(rss_mb, 2),
+            "peak_rss_mb": round(self.peak_rss_mb, 2),
             "vms_mb": round(memory.vms / (1024 * 1024), 2),
             "cpu_percent": round(self.process.cpu_percent(None), 2),
+            "cpu_user_s": round(cpu.user, 3),
+            "cpu_system_s": round(cpu.system, 3),
+            "cpu_total_s": round(cpu.user + cpu.system, 3),
             "threads": self.process.num_threads(),
-            "uptime_s": round(time.monotonic() - self.started, 1),
+            "uptime_s": round(time.time() - self.started, 1),
             "py_current_mb": (
                 round(py_current, 2) if py_current is not None else None
             ),

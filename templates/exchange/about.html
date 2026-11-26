@@ -1,0 +1,460 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}The Heap Is the Exchange · Resource Exchange{% endblock %}
+{% block body_class %}re-about-page{% endblock %}
+
+{% block head %}
+<link href="{% static 'css/about.css' %}" rel="stylesheet">
+{% endblock %}
+
+{% block content %}
+<div class="re-about-shell">
+    <header class="re-topbar re-about-topbar">
+        {% include "partials/nav.html" %}
+        <a class="re-nav-link re-about-linkedin" href="{{ author_url }}" target="_blank" rel="noopener noreferrer">
+            <i class="bi bi-linkedin"></i> {{ author_name }}
+        </a>
+    </header>
+
+    <main class="re-about-main">
+        <section class="re-about-hero">
+            <div class="re-about-hero-copy">
+                <span class="re-eyebrow">ENGINEERING REPORT · DATA STRUCTURES</span>
+                <h1>The heap <span>is</span> the exchange.</h1>
+                <p class="re-about-lede">
+                    How two binary heaps turn a stream of orders into price-time priority
+                    trades — and what the same system would look like with the wrong data
+                    structure underneath it.
+                </p>
+                <div class="re-about-hero-actions">
+                    <a class="re-btn re-btn-primary" href="/?view=live">Open the live exchange</a>
+                    <a class="re-btn" href="/?view=lab">Run the Data Lab</a>
+                </div>
+            </div>
+            <aside class="re-author-card">
+                <div class="re-author-avatar">AL</div>
+                <div>
+                    <span class="re-eyebrow">AUTHOR</span>
+                    <strong>{{ author_name }}</strong>
+                    <p>MCA mini project · matching engines, heaps, and market microstructure.</p>
+                    <a class="re-author-link" href="{{ author_url }}" target="_blank" rel="noopener noreferrer">
+                        <i class="bi bi-linkedin"></i> Connect on LinkedIn
+                    </a>
+                </div>
+            </aside>
+        </section>
+
+        <article class="re-about-article">
+            <section class="re-about-section" id="trade">
+                <div class="re-section-number">01</div>
+                <div class="re-about-prose">
+                    <span class="re-eyebrow">THE PRIMITIVE</span>
+                    <h2>What is a trade, according to us?</h2>
+                    <p>
+                        A trade in Resource Exchange is not a settlement instruction, a
+                        transfer of money, or a netted position. It is a <strong>matching
+                        event</strong>: one buy order and one sell order for the same
+                        resource agree on a quantity and a price.
+                    </p>
+                    <p>
+                        The rule is deliberately small. A buy order can trade with a sell
+                        order when <code>buy.price &gt;= sell.price</code>. The executed
+                        quantity is the smaller of the two remaining quantities. The trade
+                        price is the midpoint of the two limit prices, rounded half-up to
+                        two decimals. Both orders lose that quantity; if an order reaches
+                        zero it is removed from its heap, otherwise the remainder rests for
+                        the next incoming order.
+                    </p>
+                    <div class="re-trade-flow">
+                        <div class="re-trade-card incoming">
+                            <span class="re-trade-tag">INCOMING BUY</span>
+                            <strong>20 @ 101.25</strong>
+                            <em>customer C-042</em>
+                        </div>
+                        <div class="re-trade-arrow">→</div>
+                        <div class="re-trade-card resting">
+                            <span class="re-trade-tag">BEST ASK · ROOT</span>
+                            <strong>12 @ 101.00</strong>
+                            <em>customer C-017</em>
+                        </div>
+                        <div class="re-trade-arrow">→</div>
+                        <div class="re-trade-card trade">
+                            <span class="re-trade-tag">TRADE</span>
+                            <strong>12 @ 101.13</strong>
+                            <em>buy has 8 left; next ask is 8 @ 101.50</em>
+                        </div>
+                    </div>
+                    <p class="re-caption">
+                        The first fill is 12 units at the midpoint of 101.25 and 101.00.
+                        The buy still has 8 remaining, so the loop peeks at the next ask.
+                    </p>
+                    <pre class="re-code"><code>while buy.remaining &gt; 0 and asks:
+    resting = asks[0]              # best ask is the heap root
+    if resting.price &gt; buy.price:  # prices no longer cross
+        break
+    quantity = min(buy.remaining, resting.remaining)
+    price = round((buy.price + resting.price) / 2, 2)
+    register_trade(buy, resting, quantity, price)
+    # decrease both remainders, pop a filled resting order,
+    # then either stop or continue with the next root</code></pre>
+                    <p>
+                        A trade is therefore a relation between two orders, not a row in a
+                        ledger. The dashboard shows exactly that relation: the buy and sell
+                        order IDs, the resource, the executed quantity, the midpoint price,
+                        and the simulated time.
+                    </p>
+                </div>
+            </section>
+
+            <section class="re-about-section" id="heaps">
+                <div class="re-section-number">02</div>
+                <div class="re-about-prose">
+                    <span class="re-eyebrow">THE DATA STRUCTURE</span>
+                    <h2>Two heaps, one book, one root</h2>
+                    <p>
+                        Each resource owns an <strong>order book</strong>. The book keeps two
+                        binary heaps: a max-heap for buyers and a min-heap for sellers.
+                        Python's <code>heapq</code> is a min-heap, so the bid heap stores the
+                        <em>negated</em> price as its first key. The most negative value — the
+                        highest bid — is the root. The ask heap stores the price directly, so
+                        the lowest ask is the root.
+                    </p>
+                    <div class="re-heap-diagram">
+                        <svg viewBox="0 0 920 330" role="img" aria-label="Buy max-heap and sell min-heap">
+                            <text class="about-svg-label bid" x="220" y="22">BIDS · MAX-HEAP</text>
+                            <text class="about-svg-label ask" x="700" y="22">ASKS · MIN-HEAP</text>
+                            <g class="about-edge">
+                                <line x1="220" y1="52" x2="130" y2="128"></line>
+                                <line x1="220" y1="52" x2="310" y2="128"></line>
+                                <line x1="130" y1="145" x2="85" y2="218"></line>
+                                <line x1="130" y1="145" x2="175" y2="218"></line>
+                                <line x1="310" y1="145" x2="265" y2="218"></line>
+                                <line x1="310" y1="145" x2="355" y2="218"></line>
+                                <line x1="700" y1="52" x2="610" y2="128"></line>
+                                <line x1="700" y1="52" x2="790" y2="128"></line>
+                                <line x1="610" y1="145" x2="565" y2="218"></line>
+                                <line x1="610" y1="145" x2="655" y2="218"></line>
+                                <line x1="790" y1="145" x2="745" y2="218"></line>
+                                <line x1="790" y1="145" x2="835" y2="218"></line>
+                            </g>
+                            <g class="about-heap-node bid">
+                                <rect x="180" y="35" width="80" height="34" rx="8"></rect>
+                                <text x="220" y="50">101.00</text><text class="sub" x="220" y="62">#1042</text>
+                            </g>
+                            <g class="about-heap-node bid">
+                                <rect x="90" y="128" width="80" height="34" rx="8"></rect>
+                                <text x="130" y="143">100.50</text><text class="sub" x="130" y="155">#1039</text>
+                            </g>
+                            <g class="about-heap-node bid">
+                                <rect x="270" y="128" width="80" height="34" rx="8"></rect>
+                                <text x="310" y="143">99.80</text><text class="sub" x="310" y="155">#1031</text>
+                            </g>
+                            <g class="about-heap-node bid">
+                                <rect x="45" y="218" width="80" height="34" rx="8"></rect>
+                                <text x="85" y="233">100.20</text><text class="sub" x="85" y="245">#1028</text>
+                            </g>
+                            <g class="about-heap-node bid">
+                                <rect x="135" y="218" width="80" height="34" rx="8"></rect>
+                                <text x="175" y="233">99.40</text><text class="sub" x="175" y="245">#1024</text>
+                            </g>
+                            <g class="about-heap-node bid">
+                                <rect x="225" y="218" width="80" height="34" rx="8"></rect>
+                                <text x="265" y="233">99.10</text><text class="sub" x="265" y="245">#1019</text>
+                            </g>
+                            <g class="about-heap-node bid">
+                                <rect x="315" y="218" width="80" height="34" rx="8"></rect>
+                                <text x="355" y="233">98.90</text><text class="sub" x="355" y="245">#1011</text>
+                            </g>
+                            <g class="about-heap-node ask">
+                                <rect x="660" y="35" width="80" height="34" rx="8"></rect>
+                                <text x="700" y="50">101.50</text><text class="sub" x="700" y="62">#1004</text>
+                            </g>
+                            <g class="about-heap-node ask">
+                                <rect x="570" y="128" width="80" height="34" rx="8"></rect>
+                                <text x="610" y="143">102.00</text><text class="sub" x="610" y="155">#1009</text>
+                            </g>
+                            <g class="about-heap-node ask">
+                                <rect x="750" y="128" width="80" height="34" rx="8"></rect>
+                                <text x="790" y="143">103.00</text><text class="sub" x="790" y="155">#1014</text>
+                            </g>
+                            <g class="about-heap-node ask">
+                                <rect x="525" y="218" width="80" height="34" rx="8"></rect>
+                                <text x="565" y="233">102.50</text><text class="sub" x="565" y="245">#1022</text>
+                            </g>
+                            <g class="about-heap-node ask">
+                                <rect x="615" y="218" width="80" height="34" rx="8"></rect>
+                                <text x="655" y="233">104.00</text><text class="sub" x="655" y="245">#1026</text>
+                            </g>
+                            <g class="about-heap-node ask">
+                                <rect x="705" y="218" width="80" height="34" rx="8"></rect>
+                                <text x="745" y="233">103.50</text><text class="sub" x="745" y="245">#1029</text>
+                            </g>
+                            <g class="about-heap-node ask">
+                                <rect x="795" y="218" width="80" height="34" rx="8"></rect>
+                                <text x="835" y="233">105.00</text><text class="sub" x="835" y="245">#1033</text>
+                            </g>
+                            <text class="about-svg-note" x="460" y="290">same resource · separate books · root = best price</text>
+                        </svg>
+                    </div>
+                    <ul class="re-bullet-list">
+                        <li><strong>Peek</strong> is O(1): the best price is always the root.</li>
+                        <li><strong>Push</strong> and <strong>pop</strong> are O(log n): the heap only reheapifies along one path.</li>
+                        <li><strong>Price-time priority</strong>: the key is <code>(price, timestamp, sequence)</code>; bids negate the price. A unique sequence resolves timestamps that collide.</li>
+                        <li><strong>Partial fills</strong> mutate only the remaining quantity. The heap key does not change, so the root stays in place.</li>
+                    </ul>
+                </div>
+            </section>
+
+            <section class="re-about-section" id="matching">
+                <div class="re-section-number">03</div>
+                <div class="re-about-prose">
+                    <span class="re-eyebrow">THE LOOP</span>
+                    <h2>The matching loop is a rooted heap walk</h2>
+                    <p>
+                        An incoming order never scans the book. It looks at exactly one
+                        root at a time: the best price on the opposite side. If the prices
+                        cross, it fills against that root. A filled resting order is popped;
+                        a partially filled resting order stays at the root. The incoming
+                        order either continues or rests.
+                    </p>
+                    <div class="re-flow-steps">
+                        <div class="re-flow-step"><b>1</b><span>Peek the opposite heap root.</span></div>
+                        <div class="re-flow-step"><b>2</b><span>If prices do not cross, stop.</span></div>
+                        <div class="re-flow-step"><b>3</b><span>Fill <code>min(buy, sell)</code> at the midpoint.</span></div>
+                        <div class="re-flow-step"><b>4</b><span>Pop a filled root, or keep the partial remainder.</span></div>
+                        <div class="re-flow-step"><b>5</b><span>Push the unfilled incoming remainder.</span></div>
+                    </div>
+                    <p>
+                        The same loop powers both modes. The live exchange calls it once per
+                        order over a WebSocket; the Data Lab calls it in a tight in-memory
+                        loop for 100,000–200,000 orders.
+                    </p>
+                </div>
+            </section>
+
+            <section class="re-about-section" id="worst-case">
+                <div class="re-section-number">04</div>
+                <div class="re-about-prose">
+                    <span class="re-eyebrow">THE COUNTERFACTUAL</span>
+                    <h2>What the wrong data structure costs</h2>
+                    <p>
+                        Suppose we replaced the heaps with a plain list. The asymptotic
+                        difference is not academic: it is the difference between a
+                        responsive demonstration and a system that appears frozen.
+                    </p>
+                    <div class="re-table-wrap">
+                        <table class="re-about-table">
+                            <thead>
+                                <tr>
+                                    <th>Structure</th>
+                                    <th>Best price</th>
+                                    <th>Insert order</th>
+                                    <th>Pop best</th>
+                                    <th>Illustrative work for 200k orders</th>
+                                    <th>Memory</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr class="good">
+                                    <td>Two heaps (ours)</td>
+                                    <td>O(1)</td>
+                                    <td>O(log n)</td>
+                                    <td>O(log n)</td>
+                                    <td>≈ n log n comparisons · millions</td>
+                                    <td>O(n)</td>
+                                </tr>
+                                <tr>
+                                    <td>Sorted array</td>
+                                    <td>O(1)</td>
+                                    <td>O(n) shift</td>
+                                    <td>O(n) shift</td>
+                                    <td>≈ n²/2 moves · tens of billions</td>
+                                    <td>O(n)</td>
+                                </tr>
+                                <tr>
+                                    <td>Unsorted list</td>
+                                    <td>O(n) scan</td>
+                                    <td>O(1)</td>
+                                    <td>O(n) scan</td>
+                                    <td>≈ n²/2 comparisons · tens of billions</td>
+                                    <td>O(n)</td>
+                                </tr>
+                                <tr>
+                                    <td>Hash map</td>
+                                    <td>O(n) scan</td>
+                                    <td>O(1)</td>
+                                    <td>O(n) scan</td>
+                                    <td>No ordering; every match searches for the best</td>
+                                    <td>O(n)</td>
+                                </tr>
+                                <tr>
+                                    <td>Balanced BST</td>
+                                    <td>O(log n)</td>
+                                    <td>O(log n)</td>
+                                    <td>O(log n)</td>
+                                    <td>Comparable time, more pointer chasing</td>
+                                    <td>O(n) + node overhead</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="re-callout">
+                        <strong>The practical worst case.</strong>
+                        With 200,000 orders and an unsorted or sorted list, the matching
+                        loop performs on the order of <strong>20 billion</strong> comparisons
+                        or shifts. At Python speeds that is minutes to hours of CPU — and
+                        the live dashboard would spend that time doing nothing visible.
+                        The heap keeps the same O(n) memory but turns the per-order work into
+                        a logarithmic reheapify: the Data Lab can match the same dataset in
+                        seconds and report exactly how long it took.
+                    </div>
+                    <p>
+                        Memory is not the differentiator here. Both approaches are O(n) in
+                        the number of resting orders. The heap wins because the access
+                        pattern is exactly “read the minimum/maximum, remove it, insert a
+                        new element” — the three operations a binary heap is built for. A
+                        balanced BST also gives O(log n), but it pays pointer overhead and
+                        implementation complexity for ordered operations we do not need. A
+                        hash map gives O(1) insert but destroys the price order, so finding
+                        the next counterparty becomes a scan.
+                    </p>
+                    <p>
+                        The raw heap array in the dashboard is the proof of the memory
+                        layout: a compact list of entries, root at index 0, children at
+                        <code>2i+1</code> and <code>2i+2</code>. The heap tree tab draws
+                        that same array as a tree.
+                    </p>
+                </div>
+            </section>
+
+            <section class="re-about-section" id="per-resource">
+                <div class="re-section-number">05</div>
+                <div class="re-about-prose">
+                    <span class="re-eyebrow">THE SUBTLE BUG</span>
+                    <h2>Why every resource needs its own book</h2>
+                    <p>
+                        A single global buy heap and sell heap looks harmless until a second
+                        resource appears. Suppose the global sell root is a <em>STEEL</em>
+                        ask at 88.00, while a <em>RICE</em> ask at 100.00 sits deeper in the
+                        heap. An incoming RICE buy compares against the root, sees the wrong
+                        resource, and stops — even though a valid RICE counterparty exists
+                        one level down. The book starves while liquidity is present.
+                    </p>
+                    <div class="re-compare-grid">
+                        <div class="re-compare-card bad">
+                            <span class="re-compare-tag">GLOBAL HEAP · WRONG</span>
+                            <div class="re-mini-heap">
+                                <span>STEEL SELL 88.00</span>
+                                <span>RICE SELL 100.00</span>
+                                <span>RICE BUY 100.00</span>
+                            </div>
+                            <p>Only the root is inspected. The RICE buy cannot see past STEEL.</p>
+                        </div>
+                        <div class="re-compare-card good">
+                            <span class="re-compare-tag">PER-RESOURCE · OURS</span>
+                            <div class="re-mini-books">
+                                <div><b>RICE</b><span>buy heap · sell heap</span></div>
+                                <div><b>STEEL</b><span>buy heap · sell heap</span></div>
+                            </div>
+                            <p>Each incoming order is routed to its own <code>OrderBook</code>.</p>
+                        </div>
+                    </div>
+                    <p>
+                        The fix is a dictionary: <code>books[resource] = OrderBook()</code>.
+                        It also makes the dashboard honest: every resource gets its own
+                        ladder, heap tree, Market Map, and analytics row.
+                    </p>
+                </div>
+            </section>
+
+            <section class="re-about-section" id="memory">
+                <div class="re-section-number">06</div>
+                <div class="re-about-prose">
+                    <span class="re-eyebrow">THE COST OF LIVING DATA</span>
+                    <h2>Memory is O(n), but the constant matters</h2>
+                    <p>
+                        A book holds only <strong>resting</strong> orders. Filled orders are
+                        popped and can be collected; the live database keeps the historical
+                        rows, but the heap does not. For each resting order the heap stores
+                        a tuple key and an order object. The arrays are contiguous lists of
+                        pointers, which is friendlier to the CPU cache than a pointer-linked
+                        tree.
+                    </p>
+                    <div class="re-stat-row">
+                        <div><span>HEAP ARRAY</span><strong>O(n)</strong><em>one entry per resting order</em></div>
+                        <div><span>ROOT ACCESS</span><strong>O(1)</strong><em>no sorting</em></div>
+                        <div><span>200K MATCH</span><strong>seconds</strong><em>Data Lab, in memory</em></div>
+                        <div><span>PROCESS RSS</span><strong>measured</strong><em>shown in the report</em></div>
+                    </div>
+                    <p>
+                        The dashboard separates <strong>RSS</strong> (the whole Python
+                        process) from <strong>tracemalloc</strong> (Python allocations). The
+                        analytics report adds peak RSS, CPU user/system time, latency
+                        percentiles, and a sample timeline. That is the honest way to compare
+                        a data structure choice: not just Big-O, but the measured process
+                        cost of the workload you actually ran.
+                    </p>
+                </div>
+            </section>
+
+            <section class="re-about-section" id="dashboard">
+                <div class="re-section-number">07</div>
+                <div class="re-about-prose">
+                    <span class="re-eyebrow">THE DEMONSTRATION</span>
+                    <h2>Where you can see it happen</h2>
+                    <div class="re-feature-grid">
+                        <div class="re-feature-card">
+                            <b>Ladder</b>
+                            <span>The best prices and depth, level by level, with animated fills.</span>
+                        </div>
+                        <div class="re-feature-card">
+                            <b>Heap tree</b>
+                            <span>The raw heap array drawn as a binary tree, root first.</span>
+                        </div>
+                        <div class="re-feature-card">
+                            <b>Market Map</b>
+                            <span>Candles, a traded-volume heatmap, and buy/sell volume bars over time.</span>
+                        </div>
+                        <div class="re-feature-card">
+                            <b>Data Lab</b>
+                            <span>Generate 100k–200k synthetic orders, match them in memory, and export the result.</span>
+                        </div>
+                    </div>
+                    <p>
+                        The heap internals panel shows the live arrays. The Market Map and
+                        analytics report show what the heaps produced. The Data Lab runs the
+                        same engine without per-order database writes, so you can compare a
+                        few hundred live orders with a 200,000-order batch on the same
+                        machine.
+                    </p>
+                    <div class="re-about-cta">
+                        <a class="re-btn re-btn-primary" href="/?view=live">Open the live exchange</a>
+                        <a class="re-btn" href="/?view=lab">Generate a 200k dataset</a>
+                    </div>
+                </div>
+            </section>
+
+            <section class="re-about-author" id="author">
+                <div class="re-author-avatar large">AL</div>
+                <div>
+                    <span class="re-eyebrow">ABOUT THE AUTHOR</span>
+                    <h2>{{ author_name }}</h2>
+                    <p>
+                        This project is a hands-on demonstration of heaps in an exchange
+                        setting: price-time priority, partial fills, per-resource books, and
+                        the operational cost of making the whole thing observable.
+                    </p>
+                    <a class="re-author-link" href="{{ author_url }}" target="_blank" rel="noopener noreferrer">
+                        <i class="bi bi-linkedin"></i> Connect on LinkedIn
+                    </a>
+                </div>
+            </section>
+        </article>
+    </main>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script type="module" src="{% static 'js/theme.js' %}"></script>
+{% endblock %}

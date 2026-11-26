@@ -23,7 +23,6 @@ import heapq
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
-from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal
 
 Side = Literal["BUY", "SELL"]
@@ -36,14 +35,13 @@ STATUS_FILLED = "FILLED"
 STATUS_CANCELLED = "CANCELLED"
 STATUS_REJECTED = "REJECTED"
 
-TWO_PLACES = Decimal("0.01")
-
-
 def money(value: float) -> float:
-    """Round a price to two decimal places, half-up."""
-    return float(
-        Decimal(str(value)).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
-    )
+    """Round a price to two decimal places, half-up.
+
+    The tiny epsilon corrects values such as 100.005 that are represented
+    slightly below the exact half in binary floating point.
+    """
+    return round(float(value) + 1e-9, 2)
 
 
 @dataclass
@@ -107,6 +105,8 @@ class Fill:
     quantity: int
     price: float
     executed_at: datetime
+    buy_customer: str = ""
+    sell_customer: str = ""
 
 
 @dataclass(frozen=True)
@@ -151,7 +151,7 @@ class MatchResult:
     order: Order
     status: str
     fills: list[Fill]
-    snapshot: BookSnapshot
+    snapshot: BookSnapshot | None
     stats: MatchStats
 
 
@@ -175,8 +175,13 @@ class OrderBook:
     def entry(order: Order) -> tuple[tuple, Order]:
         return (order.heap_key, order)
 
-    def submit(self, order: Order) -> MatchResult:
-        """Match an incoming order and rest whatever cannot be filled."""
+    def submit(self, order: Order, *, build_snapshot: bool = True) -> MatchResult:
+        """Match an incoming order and rest whatever cannot be filled.
+
+        ``build_snapshot=False`` skips the O(n log n) book snapshot. Batch
+        consumers that only need fills and stats should use it; the live
+        exchange uses the default because it sends the book to the dashboard.
+        """
         if order.resource != self.resource:
             raise ValueError(
                 f"order resource {order.resource!r} does not match book "
@@ -207,6 +212,8 @@ class OrderBook:
                     quantity=quantity,
                     price=trade_price,
                     executed_at=order.timestamp,
+                    buy_customer=buy.customer_code,
+                    sell_customer=sell.customer_code,
                 )
             )
 
@@ -237,7 +244,7 @@ class OrderBook:
             order=order,
             status=status,
             fills=fills,
-            snapshot=self.snapshot(),
+            snapshot=self.snapshot() if build_snapshot else None,
             stats=stats,
         )
 
@@ -302,10 +309,12 @@ class ExchangeEngine:
             self.books[resource] = book
         return book
 
-    def submit(self, order: Order) -> MatchResult:
+    def submit(self, order: Order, *, build_snapshot: bool = True) -> MatchResult:
         order.sequence = self._sequence
         self._sequence += 1
-        return self.book(order.resource).submit(order)
+        return self.book(order.resource).submit(
+            order, build_snapshot=build_snapshot
+        )
 
     def snapshot(self, resource: str, depth: int = 12) -> BookSnapshot:
         book = self.books.get(resource)

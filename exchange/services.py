@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 import uuid
 from datetime import datetime, timezone as dt_timezone
 from decimal import Decimal, ROUND_HALF_UP
@@ -13,7 +14,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from library.engine import BUY, SELL, ExchangeEngine, Order as EngineOrder
-from .models import Order, Resource, Run, Trade
+from .models import Order, Resource, Run, TelemetrySample, Trade
 from .telemetry import Metrics, ProcessTelemetry
 
 logger = logging.getLogger(__name__)
@@ -45,6 +46,7 @@ class ExchangeService:
         self.process_telemetry = ProcessTelemetry()
         self.lock = threading.RLock()
         self.active_run: Run | None = None
+        self._last_sample_monotonic = 0.0
 
     # ------------------------------------------------------------------
     # Run lifecycle
@@ -61,6 +63,7 @@ class ExchangeService:
             self._close_active_run(Run.STATUS_RESET)
             self.engine.reset()
             self.metrics.reset()
+            self._last_sample_monotonic = 0.0
             self.active_run = Run.objects.create(
                 file_name=(file_name or "orders.xlsx").strip()[:255],
                 total_rows=total_rows,
@@ -75,6 +78,7 @@ class ExchangeService:
                 run.status = Run.STATUS_COMPLETED
                 run.finished_at = timezone.now()
                 run.save(update_fields=["status", "finished_at"])
+                self._capture_sample(run, force=True)
             return {
                 "type": "run_finished",
                 "run": self._run_dict(run) if run is not None else None,
@@ -261,7 +265,46 @@ class ExchangeService:
             payload["run"] = (
                 self._run_dict(self.active_run) if self.active_run else None
             )
+            if self.active_run is not None and self.active_run.status == Run.STATUS_RUNNING:
+                self._capture_sample(self.active_run, payload=payload)
             return {"type": "telemetry", **payload}
+
+    def _capture_sample(
+        self, run: Run, *, force: bool = False, payload: dict | None = None
+    ) -> None:
+        """Persist a lightweight process/matching sample for the report."""
+        now = time.monotonic()
+        interval = max(1, getattr(settings, "EXCHANGE_TELEMETRY_SAMPLE_SECONDS", 1))
+        if not force and now - self._last_sample_monotonic < interval:
+            return
+
+        data = dict(payload or {})
+        if not data:
+            data = self.process_telemetry.snapshot()
+            data.update(self.metrics.to_dict())
+            data["book_orders"] = self.engine.book_orders
+
+        TelemetrySample.objects.create(
+            run=run,
+            rss_mb=data.get("rss_mb") or 0,
+            py_current_mb=data.get("py_current_mb"),
+            py_peak_mb=data.get("py_peak_mb"),
+            cpu_percent=data.get("cpu_percent") or 0,
+            cpu_user_s=data.get("cpu_user_s") or 0,
+            cpu_system_s=data.get("cpu_system_s") or 0,
+            threads=int(data.get("threads") or 0),
+            orders=int(data.get("orders") or 0),
+            trades=int(data.get("trades") or 0),
+            volume=int(data.get("volume") or 0),
+            match_ms_avg=data.get("match_ms_avg") or 0,
+            match_ms_p50=data.get("match_ms_p50") or 0,
+            match_ms_p95=data.get("match_ms_p95") or 0,
+            match_ms_p99=data.get("match_ms_p99") or 0,
+            match_ms_max=data.get("match_ms_max") or 0,
+            heap_ops=int(data.get("heap_ops") or 0),
+            book_orders=int(data.get("book_orders") or 0),
+        )
+        self._last_sample_monotonic = now
 
     # ------------------------------------------------------------------
     # Serialisation helpers

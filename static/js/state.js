@@ -40,6 +40,7 @@ export const state = {
     // server snapshots
     books: new Map(),
     heaps: new Map(),
+    market: null,
     telemetry: null,
     history: [],
     lastTelemetryAt: 0,

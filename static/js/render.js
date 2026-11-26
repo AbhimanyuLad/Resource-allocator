@@ -1,10 +1,12 @@
 import { MAX_TAPE_ROWS, state } from "./state.js";
+import { themeTokens } from "./theme.js";
 import {
     fmtClock,
     fmtInt,
     fmtMb,
     fmtMoney,
     fmtShortTime,
+    hexToRgba,
 } from "./utils.js";
 
 const byId = (id) => document.getElementById(id);
@@ -21,12 +23,13 @@ export const el = {
     stepBtn: byId("stepBtn"),
     resetBtn: byId("resetBtn"),
     speedButtons: [...document.querySelectorAll(".re-speed")],
-    tabs: [...document.querySelectorAll(".re-tab")],
+    tabs: [...document.querySelectorAll(".re-tabs .re-tab[data-view]")],
 
     dropzone: byId("dropzone"),
     fileInput: byId("fileInput"),
     defaultResource: byId("defaultResource"),
     sessionDate: byId("sessionDate"),
+    routingHint: byId("routingHint"),
 
     stagedBadge: byId("stagedBadge"),
     fileMeta: byId("fileMeta"),
@@ -46,6 +49,11 @@ export const el = {
     resourceSelect: byId("resourceSelect"),
     ladderView: byId("ladderView"),
     treeView: byId("treeView"),
+    marketView: byId("marketView"),
+    marketCanvas: byId("marketCanvas"),
+    marketTooltip: byId("marketTooltip"),
+    marketTable: byId("marketTable"),
+    marketTableToggle: byId("marketTableToggle"),
     askLevels: byId("askLevels"),
     bidLevels: byId("bidLevels"),
     spreadValue: byId("spreadValue"),
@@ -65,10 +73,13 @@ export const el = {
     statQueue: byId("statQueue"),
     statHeapOps: byId("statHeapOps"),
     telemetryMode: byId("telemetryMode"),
+    reportBtn: byId("reportBtn"),
 
     tradeCount: byId("tradeCount"),
     tradeRows: byId("tradeRows"),
     tapeEmpty: byId("tapeEmpty"),
+    tapeNote: byId("tapeNote"),
+    tradeExportBtn: byId("tradeExportBtn"),
 
     heapResource: byId("heapResource"),
     bidHeapArray: byId("bidHeapArray"),
@@ -125,6 +136,8 @@ export function renderStatus() {
     el.stepBtn.disabled =
         !state.started || state.finished || state.playing || state.inFlight || stalled;
     el.resetBtn.disabled = !state.rows.length && !state.started;
+    if (el.reportBtn) el.reportBtn.disabled = !state.runId;
+    if (el.tradeExportBtn) el.tradeExportBtn.disabled = !state.runId;
 
     const pauseIcon = el.pauseBtn.querySelector("i");
     if (pauseIcon) {
@@ -387,6 +400,7 @@ function renderTree(svg, nodes, side) {
         return;
     }
 
+    const tokens = themeTokens();
     const previousIds = svg._ids || new Set();
     const nextIds = new Set(shown.map((node) => node.order_id));
     const width = 360;
@@ -404,8 +418,9 @@ function renderTree(svg, nodes, side) {
     const yFor = (index) =>
         top + Math.floor(Math.log2(index + 1)) * levelGap;
 
-    const color = side === "bid" ? "#31e6a8" : "#ff5f7e";
-    const fill = side === "bid" ? "rgba(49,230,168,.1)" : "rgba(255,95,126,.1)";
+    const color = side === "bid" ? tokens.green : tokens.red;
+    const fill = hexToRgba(color, 0.1);
+    const lineColor = hexToRgba(tokens.muted, 0.3);
 
     for (let index = 1; index < shown.length; index += 1) {
         const parent = (index - 1) >> 1;
@@ -414,7 +429,7 @@ function renderTree(svg, nodes, side) {
         line.setAttribute("y1", String(yFor(parent) + 15));
         line.setAttribute("x2", String(xFor(index)));
         line.setAttribute("y2", String(yFor(index) - 15));
-        line.setAttribute("stroke", "rgba(128,147,168,.3)");
+        line.setAttribute("stroke", lineColor);
         line.setAttribute("stroke-width", "1");
         svg.appendChild(line);
     }
@@ -455,7 +470,7 @@ function renderTree(svg, nodes, side) {
         id.setAttribute("x", String(x));
         id.setAttribute("y", String(y + 10));
         id.setAttribute("text-anchor", "middle");
-        id.setAttribute("fill", "#8093a8");
+        id.setAttribute("fill", tokens.muted);
         id.setAttribute("font-size", "7");
         id.setAttribute("font-family", "JetBrains Mono");
         id.textContent = `#${node.order_id}`;
@@ -469,7 +484,7 @@ function renderTree(svg, nodes, side) {
         more.setAttribute("x", "356");
         more.setAttribute("y", "196");
         more.setAttribute("text-anchor", "end");
-        more.setAttribute("fill", "#5a6b7e");
+        more.setAttribute("fill", tokens.dim);
         more.setAttribute("font-size", "8");
         more.setAttribute("font-family", "JetBrains Mono");
         more.textContent = `+${nodes.length - shown.length} in array`;
@@ -579,12 +594,22 @@ export function appendTradeRows(trades, resource) {
     state.trades.unshift(...[...trades].reverse());
     state.trades = state.trades.slice(0, MAX_TAPE_ROWS);
     el.tradeCount.textContent = `${fmtInt(state.tradeTotal)} trades`;
+    if (el.tapeNote) {
+        el.tapeNote.textContent = `The tape shows the latest ${Math.min(
+            el.tradeRows.children.length,
+            MAX_TAPE_ROWS
+        )} of ${fmtInt(state.tradeTotal)} matches; export includes all trades.`;
+    }
 }
 
 export function clearTape() {
     el.tradeRows.replaceChildren();
     el.tapeEmpty.classList.remove("is-hidden");
     el.tradeCount.textContent = "0 trades";
+    if (el.tapeNote) {
+        el.tapeNote.textContent =
+            "The tape shows the latest 80 matches; export includes every trade in the run.";
+    }
     state.tradeTotal = 0;
     state.trades = [];
 }

@@ -2,19 +2,14 @@
 {% load static %}
 
 {% block title %}Resource Exchange · Live Lab{% endblock %}
+{% block body_class %}re-shell{% endblock %}
 
 {% block content %}
 <div class="re-app">
     <header class="re-topbar">
-        <div class="re-brand">
-            <div class="re-logo"><i class="bi bi-arrow-left-right"></i></div>
-            <div>
-                <div class="re-brand-name">Resource Exchange</div>
-                <div class="re-brand-sub">live matching-engine lab</div>
-            </div>
-        </div>
+        {% include "partials/nav.html" %}
 
-        <div class="re-status-group">
+        <div class="re-live-only re-status-group">
             <span id="connPill" class="re-pill re-pill-warn">
                 <span class="re-dot"></span><span id="connText">connecting</span>
             </span>
@@ -23,12 +18,13 @@
             </span>
         </div>
 
-        <div class="re-clock-block">
+        <div class="re-live-only re-clock-block">
             <span class="re-eyebrow">SIM CLOCK</span>
             <span id="simClock" class="re-clock">--:--:--.---</span>
+            <button class="re-info-btn" type="button" data-info="clock" aria-label="About the simulation clock">i</button>
         </div>
 
-        <div class="re-controls">
+        <div class="re-live-only re-controls">
             <button id="runBtn" class="re-btn re-btn-primary" type="button" title="Start simulation (Space)">
                 <i class="bi bi-play-fill"></i><span>Run</span>
             </button>
@@ -50,13 +46,17 @@
         </div>
     </header>
 
-    <main class="re-grid">
-        <!-- 1 · STAGING -------------------------------------------------->
+    <!-- ==================================================================
+         LIVE EXCHANGE
+         ================================================================== -->
+    <main class="re-grid" data-view-panel="live">
+        <!-- 1 · STAGING -->
         <section class="re-panel re-staging" aria-labelledby="stagingTitle">
             <div class="re-panel-head">
                 <span class="re-step">1</span>
                 <h2 id="stagingTitle">Staging</h2>
-                <span id="stagedBadge" class="re-badge">0 rows</span>
+                <button class="re-info-btn" type="button" data-info="staging" aria-label="About staging">i</button>
+                <span id="stagedBadge" class="re-badge">0 left</span>
             </div>
 
             <label id="dropzone" class="re-dropzone" for="fileInput">
@@ -65,6 +65,9 @@
                 <span class="re-drop-sub">or click to browse</span>
                 <input id="fileInput" type="file" accept=".xlsx,.xls" hidden>
             </label>
+            <p id="routingHint" class="re-field-hint">
+                Large workbooks are routed to the Data Lab automatically.
+            </p>
 
             <div id="fileMeta" class="re-file-meta is-hidden">
                 <div class="re-file-name">
@@ -117,17 +120,19 @@
             </a>
         </section>
 
-        <!-- 2 · ORDER BOOK ----------------------------------------------->
+        <!-- 2 · ORDER BOOK -->
         <section class="re-panel re-book" aria-labelledby="bookTitle">
             <div class="re-panel-head">
                 <span class="re-step">2</span>
                 <h2 id="bookTitle">Order book</h2>
+                <button class="re-info-btn" type="button" data-info="book" aria-label="About the order book">i</button>
                 <select id="resourceSelect" class="re-select" aria-label="Resource">
                     <option value="">No file</option>
                 </select>
                 <div class="re-tabs" role="tablist">
                     <button type="button" class="re-tab is-active" data-view="ladder">Ladder</button>
                     <button type="button" class="re-tab" data-view="tree">Heap tree</button>
+                    <button type="button" class="re-tab" data-view="market">Market map</button>
                 </div>
             </div>
 
@@ -157,20 +162,49 @@
                 </div>
                 <p class="re-hint">Showing the first 7 nodes of the raw heap array. The root is always the best price.</p>
             </div>
+
+            <div id="marketView" class="re-book-view is-hidden">
+                <div class="re-market-toolbar">
+                    <div class="re-market-legend" id="marketLegend">
+                        <span><i class="re-swatch up"></i>Price up</span>
+                        <span><i class="re-swatch down"></i>Price down</span>
+                        <span><i class="re-swatch buy"></i>Buy volume</span>
+                        <span><i class="re-swatch sell"></i>Sell volume</span>
+                        <span class="re-heat-legend"><em>Volume</em><i class="re-heat-ramp"></i><em>low → high</em></span>
+                    </div>
+                    <div class="re-market-actions">
+                        <button id="marketTableToggle" class="re-tab" type="button">Table</button>
+                        <button class="re-info-btn" type="button" data-info="market" aria-label="About the market map">i</button>
+                    </div>
+                </div>
+                <div class="re-market-wrap">
+                    <canvas id="marketCanvas"></canvas>
+                    <div id="marketTooltip" class="re-chart-tooltip is-hidden"></div>
+                </div>
+                <div id="marketTable" class="re-market-table is-hidden"></div>
+                <p class="re-hint">
+                    Aggregated trades across the run. The heat is traded volume at each price;
+                    candles show the price path. No dual axis: price and volume have their own panels.
+                </p>
+            </div>
         </section>
 
-        <!-- 3 · TELEMETRY ------------------------------------------------>
+        <!-- 3 · TELEMETRY -->
         <section class="re-panel re-telemetry" aria-labelledby="telemetryTitle">
             <div class="re-panel-head">
                 <span class="re-step">3</span>
                 <h2 id="telemetryTitle">Telemetry</h2>
+                <button class="re-info-btn" type="button" data-info="telemetry" aria-label="About telemetry">i</button>
+                <button id="reportBtn" class="re-icon-btn" type="button" title="Open analytics report" disabled>
+                    <i class="bi bi-bar-chart-line"></i>
+                </button>
                 <span id="telemetryMode" class="re-badge">live</span>
             </div>
 
             <div class="re-stats">
                 <div class="re-stat"><span>RSS</span><b id="statRss">—</b></div>
                 <div class="re-stat"><span>PY HEAP</span><b id="statPy">—</b></div>
-                <div class="re-stat"><span>PEAK</span><b id="statPeak">—</b></div>
+                <div class="re-stat"><span>PY PEAK</span><b id="statPeak">—</b></div>
                 <div class="re-stat"><span>CPU</span><b id="statCpu">—</b></div>
                 <div class="re-stat"><span>MATCH AVG</span><b id="statMatchAvg">—</b></div>
                 <div class="re-stat"><span>ORDERS</span><b id="statOrders">0</b></div>
@@ -190,12 +224,16 @@
             </div>
         </section>
 
-        <!-- 4 · TRADE TAPE ----------------------------------------------->
+        <!-- 4 · TRADE TAPE -->
         <section class="re-panel re-tape" aria-labelledby="tapeTitle">
             <div class="re-panel-head">
                 <span class="re-step">4</span>
                 <h2 id="tapeTitle">Trade tape</h2>
+                <button class="re-info-btn" type="button" data-info="tape" aria-label="About the trade tape">i</button>
                 <span id="tradeCount" class="re-badge">0 trades</span>
+                <button id="tradeExportBtn" class="re-icon-btn" type="button" title="Export all trades to Excel" disabled>
+                    <i class="bi bi-file-earmark-excel"></i><span>Export</span>
+                </button>
             </div>
             <div class="re-tape-table">
                 <div class="re-tape-head">
@@ -205,13 +243,15 @@
                 <div id="tradeRows" class="re-tape-rows"></div>
                 <div id="tapeEmpty" class="re-empty">Matched trades will stream in here.</div>
             </div>
+            <p id="tapeNote" class="re-hint">The tape shows the latest 80 matches; export includes every trade in the run.</p>
         </section>
 
-        <!-- 5 · HEAP INTERNALS ------------------------------------------->
+        <!-- 5 · HEAP INTERNALS -->
         <section class="re-panel re-heaps" aria-labelledby="heapsTitle">
             <div class="re-panel-head">
                 <span class="re-step">5</span>
                 <h2 id="heapsTitle">Heap internals</h2>
+                <button class="re-info-btn" type="button" data-info="heaps" aria-label="About heap internals">i</button>
                 <span id="heapResource" class="re-badge">—</span>
             </div>
             <div class="re-heap-arrays">
@@ -234,8 +274,308 @@
         </section>
     </main>
 
+    <!-- ==================================================================
+         DATA LAB
+         ================================================================== -->
+    <section class="re-lab-view is-hidden" data-view-panel="lab">
+        <div class="re-lab-hero">
+            <div class="re-lab-hero-copy">
+                <span class="re-eyebrow">DATA LAB · IN-MEMORY BATCH ANALYSIS</span>
+                <h1>Generate a market. Watch the heaps do the work.</h1>
+                <p>
+                    Build a synthetic order book with participant profiles, bursty arrivals,
+                    volatility regimes, and price shocks. The generator writes a real
+                    <code>.xlsx</code>, and the batch engine matches it with the same heaps as
+                    the live exchange.
+                </p>
+            </div>
+            <div class="re-lab-hero-actions">
+                <span id="labRunBadge" class="re-badge">idle</span>
+                <button id="labNewBtn" class="re-btn" type="button">
+                    <i class="bi bi-plus-lg"></i> New analysis
+                </button>
+                <button class="re-info-btn" type="button" data-info="lab" aria-label="About the Data Lab">i</button>
+            </div>
+        </div>
+
+        <div id="labBanner" class="re-banner is-hidden" role="status"></div>
+
+        <div class="re-lab-layout">
+            <aside class="re-panel re-lab-form-panel">
+                <div class="re-panel-head">
+                    <span class="re-step">A</span>
+                    <h2>Dataset recipe</h2>
+                    <span class="re-badge" id="labOrderEstimate">—</span>
+                </div>
+
+                <label class="re-field re-field-wide">
+                    <span>Preset
+                        <button class="re-info-btn" type="button" data-info="lab-preset" aria-label="About presets">i</button>
+                    </span>
+                    <select id="labPreset"></select>
+                </label>
+                <p id="labPresetDescription" class="re-field-hint"></p>
+
+                <div class="re-lab-field-grid">
+                    <label class="re-field">
+                        <span>Orders
+                            <button class="re-info-btn" type="button" data-info="lab-orders" aria-label="About order count">i</button>
+                        </span>
+                        <input id="labOrders" type="number" min="1" value="150000" step="1000">
+                    </label>
+                    <label class="re-field">
+                        <span>Seed
+                            <button class="re-info-btn" type="button" data-info="lab-seed" aria-label="About the seed">i</button>
+                        </span>
+                        <input id="labSeed" type="number" min="0" value="7">
+                    </label>
+                    <label class="re-field re-field-wide">
+                        <span>Start
+                            <button class="re-info-btn" type="button" data-info="lab-start" aria-label="About the start time">i</button>
+                        </span>
+                        <input id="labStart" type="datetime-local">
+                    </label>
+                    <label class="re-field">
+                        <span>Duration
+                            <button class="re-info-btn" type="button" data-info="lab-duration" aria-label="About the duration">i</button>
+                        </span>
+                        <input id="labDurationValue" type="number" min="1" value="5">
+                    </label>
+                    <label class="re-field">
+                        <span>Unit</span>
+                        <select id="labDurationUnit">
+                            <option value="minutes" selected>minutes</option>
+                            <option value="seconds">seconds</option>
+                        </select>
+                    </label>
+                    <label class="re-field re-field-wide">
+                        <span>Resources
+                            <button class="re-info-btn" type="button" data-info="lab-resources" aria-label="About resources">i</button>
+                        </span>
+                        <input id="labResources" type="text" value="RICE:100, STEEL:80, COPPER:120">
+                    </label>
+                    <label class="re-field">
+                        <span>Volatility · bps/min
+                            <button class="re-info-btn" type="button" data-info="lab-volatility" aria-label="About volatility">i</button>
+                        </span>
+                        <input id="labVolatility" type="number" min="0" step="0.5" value="6">
+                    </label>
+                    <label class="re-field">
+                        <span>Tick size
+                            <button class="re-info-btn" type="button" data-info="lab-tick" aria-label="About tick size">i</button>
+                        </span>
+                        <input id="labTick" type="number" min="0.0001" step="0.01" value="0.05">
+                    </label>
+                    <label class="re-field">
+                        <span>Arrival model
+                            <button class="re-info-btn" type="button" data-info="lab-arrival" aria-label="About arrivals">i</button>
+                        </span>
+                        <select id="labArrival">
+                            <option value="poisson">Poisson</option>
+                            <option value="uniform">Uniform</option>
+                            <option value="u_shape">U-shaped session</option>
+                            <option value="bursty" selected>Bursty</option>
+                        </select>
+                    </label>
+                    <label class="re-field">
+                        <span>Buy bias · %
+                            <button class="re-info-btn" type="button" data-info="lab-buybias" aria-label="About buy bias">i</button>
+                        </span>
+                        <input id="labBuyBias" type="number" min="0" max="100" step="1" value="50">
+                    </label>
+                    <label class="re-field">
+                        <span>Aggressive · %
+                            <button class="re-info-btn" type="button" data-info="lab-aggressive" aria-label="About aggressive orders">i</button>
+                        </span>
+                        <input id="labAggressive" type="number" min="0" max="100" step="1" value="35">
+                    </label>
+                    <label class="re-field">
+                        <span>Round-number bias · %
+                            <button class="re-info-btn" type="button" data-info="lab-round" aria-label="About round numbers">i</button>
+                        </span>
+                        <input id="labRoundBias" type="number" min="0" max="100" step="1" value="18">
+                    </label>
+                    <label class="re-field">
+                        <span>Correlation · %
+                            <button class="re-info-btn" type="button" data-info="lab-correlation" aria-label="About correlation">i</button>
+                        </span>
+                        <input id="labCorrelation" type="number" min="0" max="100" step="1" value="35">
+                    </label>
+                    <label class="re-field">
+                        <span>Size median
+                            <button class="re-info-btn" type="button" data-info="lab-size" aria-label="About order sizes">i</button>
+                        </span>
+                        <input id="labSizeMedian" type="number" min="1" step="1" value="18">
+                    </label>
+                    <label class="re-field">
+                        <span>Size sigma</span>
+                        <input id="labSizeSigma" type="number" min="0" max="3" step="0.1" value="0.9">
+                    </label>
+                </div>
+
+                <div class="re-section-label">PARTICIPANT MIX</div>
+                <div class="re-lab-field-grid re-lab-mix">
+                    <label class="re-field">
+                        <span>Market makers · %
+                            <button class="re-info-btn" type="button" data-info="lab-mix" aria-label="About participant mix">i</button>
+                        </span>
+                        <input id="labMmMix" type="number" min="0" max="100" step="1" value="55">
+                    </label>
+                    <label class="re-field">
+                        <span>Retail · %</span>
+                        <input id="labRetailMix" type="number" min="0" max="100" step="1" value="35">
+                    </label>
+                    <label class="re-field">
+                        <span>Institutions · %</span>
+                        <input id="labInstMix" type="number" min="0" max="100" step="1" value="10">
+                    </label>
+                </div>
+
+                <div class="re-lab-form-actions">
+                    <button id="labGenerateBtn" class="re-btn re-btn-primary" type="button">
+                        <i class="bi bi-stars"></i> Generate &amp; analyze
+                    </button>
+                    <button id="labGenerateOnlyBtn" class="re-btn" type="button">
+                        <i class="bi bi-download"></i> Generate only
+                    </button>
+                    <button id="labCancelBtn" class="re-btn re-btn-danger is-hidden" type="button">
+                        Cancel
+                    </button>
+                </div>
+
+                <div id="labProgress" class="re-lab-progress is-hidden">
+                    <div class="re-lab-progress-head">
+                        <span id="labStageText">Queued</span>
+                        <span id="labProgressPct">0%</span>
+                    </div>
+                    <div class="re-progress"><div id="labProgressBar" class="re-progress-bar"></div></div>
+                    <p id="labProgressMessage" class="re-field-hint">Waiting…</p>
+                </div>
+
+                <div class="re-lab-upload">
+                    <div class="re-section-label">ANALYZE AN EXISTING WORKBOOK</div>
+                    <p class="re-field-hint">
+                        Large files are parsed on the server and matched in memory.
+                        You can also upload a file generated here.
+                    </p>
+                    <label class="re-field re-field-wide">
+                        <span>Workbook (.xlsx)</span>
+                        <input id="labFileInput" type="file" accept=".xlsx">
+                    </label>
+                    <div class="re-lab-field-grid">
+                        <label class="re-field">
+                            <span>Default resource</span>
+                            <input id="labDefaultResource" type="text" placeholder="DEFAULT" maxlength="100">
+                        </label>
+                        <label class="re-field">
+                            <span>Session date</span>
+                            <input id="labSessionDate" type="date">
+                        </label>
+                    </div>
+                    <button id="labUploadBtn" class="re-btn" type="button">
+                        <i class="bi bi-upload"></i> Analyze workbook
+                    </button>
+                </div>
+            </aside>
+
+            <div class="re-lab-results">
+                <div id="labEmpty" class="re-lab-empty">
+                    <i class="bi bi-stars"></i>
+                    <h3>Configure a dataset, or upload a workbook.</h3>
+                    <p>
+                        The Data Lab generates the workbook, matches every order in memory,
+                        and returns the Market Map, analytics, and downloadable exports.
+                    </p>
+                </div>
+
+                <div id="labResultContent" class="is-hidden">
+                    <div class="re-lab-result-head">
+                        <div>
+                            <span class="re-eyebrow">ANALYSIS RESULT</span>
+                            <h2 id="labResultTitle">—</h2>
+                            <p id="labResultMeta" class="re-field-hint"></p>
+                        </div>
+                        <div id="labDownloads" class="re-lab-downloads"></div>
+                    </div>
+
+                    <div id="labSummary" class="re-kpi-row"></div>
+
+                    <section id="labMarketPanel" class="re-panel re-lab-market-panel">
+                        <div class="re-panel-head">
+                            <span class="re-step">1</span>
+                            <h2>Market map</h2>
+                            <select id="labMarketResource" class="re-select" aria-label="Result resource"></select>
+                            <button class="re-info-btn" type="button" data-info="market" aria-label="About the market map">i</button>
+                            <button id="labMarketTableToggle" class="re-tab" type="button">Table</button>
+                        </div>
+                        <div class="re-market-legend">
+                            <span><i class="re-swatch up"></i>Price up</span>
+                            <span><i class="re-swatch down"></i>Price down</span>
+                            <span><i class="re-swatch buy"></i>Buy volume</span>
+                            <span><i class="re-swatch sell"></i>Sell volume</span>
+                            <span class="re-heat-legend"><em>Volume</em><i class="re-heat-ramp"></i><em>low → high</em></span>
+                        </div>
+                        <div class="re-market-wrap">
+                            <canvas id="labMarketCanvas"></canvas>
+                            <div id="labMarketTooltip" class="re-chart-tooltip is-hidden"></div>
+                        </div>
+                        <div id="labMarketTable" class="re-market-table is-hidden"></div>
+                        <p class="re-hint">
+                            Every trade in the analysis is aggregated into adaptive time buckets.
+                            The heat is traded volume at each price; volume bars are split by
+                            the aggressor side.
+                        </p>
+                    </section>
+
+                    <section class="re-panel" id="labReport"></section>
+
+                    <section class="re-panel re-lab-events-panel">
+                        <div class="re-panel-head">
+                            <span class="re-step">3</span>
+                            <h2>Simulated events</h2>
+                            <span id="labEventCount" class="re-badge">0 events</span>
+                            <button class="re-info-btn" type="button" data-info="lab-events" aria-label="About simulated events">i</button>
+                        </div>
+                        <div id="labEvents" class="re-event-list"></div>
+                    </section>
+
+                    <section class="re-panel re-lab-recipe-panel">
+                        <div class="re-panel-head">
+                            <span class="re-step">4</span>
+                            <h2>Dataset recipe</h2>
+                        </div>
+                        <div id="labRecipe" class="re-recipe-grid"></div>
+                    </section>
+                </div>
+            </div>
+        </div>
+    </section>
+
     <div id="toast" class="re-toast" role="status" aria-live="polite"></div>
 </div>
+
+<!-- Info dialog -->
+<div id="infoModal" class="re-modal" hidden>
+    <div class="re-modal-backdrop" data-modal-close></div>
+    <div class="re-modal-panel re-info-modal" role="dialog" aria-modal="true" aria-labelledby="infoTitle">
+        <button class="re-modal-close" type="button" data-modal-close aria-label="Close">×</button>
+        <span class="re-eyebrow">FIELD GUIDE</span>
+        <h2 id="infoTitle"></h2>
+        <div id="infoBody" class="re-info-body"></div>
+        <a class="re-info-about-link" href="/about/">Read the full heap report →</a>
+    </div>
+</div>
+
+<!-- Live analytics report dialog -->
+<div id="reportModal" class="re-modal" hidden>
+    <div class="re-modal-backdrop" data-modal-close></div>
+    <div class="re-modal-panel re-report-modal" role="dialog" aria-modal="true" aria-labelledby="reportTitle">
+        <button class="re-modal-close" type="button" data-modal-close aria-label="Close">×</button>
+        <div id="reportContent"></div>
+    </div>
+</div>
+
+{{ config|json_script:"re-config" }}
 {% endblock %}
 
 {% block scripts %}
