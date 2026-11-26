@@ -1,0 +1,245 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}Resource Exchange · Live Lab{% endblock %}
+
+{% block content %}
+<div class="re-app">
+    <header class="re-topbar">
+        <div class="re-brand">
+            <div class="re-logo"><i class="bi bi-arrow-left-right"></i></div>
+            <div>
+                <div class="re-brand-name">Resource Exchange</div>
+                <div class="re-brand-sub">live matching-engine lab</div>
+            </div>
+        </div>
+
+        <div class="re-status-group">
+            <span id="connPill" class="re-pill re-pill-warn">
+                <span class="re-dot"></span><span id="connText">connecting</span>
+            </span>
+            <span id="runPill" class="re-pill">
+                <span id="runText">idle</span>
+            </span>
+        </div>
+
+        <div class="re-clock-block">
+            <span class="re-eyebrow">SIM CLOCK</span>
+            <span id="simClock" class="re-clock">--:--:--.---</span>
+        </div>
+
+        <div class="re-controls">
+            <button id="runBtn" class="re-btn re-btn-primary" type="button" title="Start simulation (Space)">
+                <i class="bi bi-play-fill"></i><span>Run</span>
+            </button>
+            <button id="pauseBtn" class="re-btn" type="button" title="Pause / resume (Space)" disabled>
+                <i class="bi bi-pause-fill"></i>
+            </button>
+            <button id="stepBtn" class="re-btn" type="button" title="Step one order (S)" disabled>
+                <i class="bi bi-skip-forward-fill"></i>
+            </button>
+            <button id="resetBtn" class="re-btn" type="button" title="Reset simulation (R)">
+                <i class="bi bi-arrow-counterclockwise"></i>
+            </button>
+            <div id="speedGroup" class="re-speed-group" role="group" aria-label="Simulation speed">
+                <button class="re-speed" data-speed="0.5" type="button">0.5x</button>
+                <button class="re-speed is-active" data-speed="1" type="button">1x</button>
+                <button class="re-speed" data-speed="4" type="button">4x</button>
+                <button class="re-speed" data-speed="20" type="button">20x</button>
+            </div>
+        </div>
+    </header>
+
+    <main class="re-grid">
+        <!-- 1 · STAGING -------------------------------------------------->
+        <section class="re-panel re-staging" aria-labelledby="stagingTitle">
+            <div class="re-panel-head">
+                <span class="re-step">1</span>
+                <h2 id="stagingTitle">Staging</h2>
+                <span id="stagedBadge" class="re-badge">0 rows</span>
+            </div>
+
+            <label id="dropzone" class="re-dropzone" for="fileInput">
+                <i class="bi bi-file-earmark-spreadsheet"></i>
+                <span class="re-drop-title">Drop an .xlsx file</span>
+                <span class="re-drop-sub">or click to browse</span>
+                <input id="fileInput" type="file" accept=".xlsx,.xls" hidden>
+            </label>
+
+            <div id="fileMeta" class="re-file-meta is-hidden">
+                <div class="re-file-name">
+                    <i class="bi bi-file-earmark-spreadsheet"></i>
+                    <span id="fileName">—</span>
+                </div>
+                <div class="re-file-grid">
+                    <div><span>ROWS</span><b id="metaRows">—</b></div>
+                    <div><span>RESOURCES</span><b id="metaResources">—</b></div>
+                    <div><span>WINDOW</span><b id="metaWindow">—</b></div>
+                    <div><span>VALID</span><b id="metaValid">—</b></div>
+                </div>
+            </div>
+
+            <div class="re-field-row">
+                <label class="re-field">
+                    <span>Default resource</span>
+                    <input id="defaultResource" type="text" placeholder="RICE" maxlength="100">
+                </label>
+                <label class="re-field">
+                    <span>Session date</span>
+                    <input id="sessionDate" type="date">
+                </label>
+            </div>
+
+            <div id="stagingErrors" class="re-errors is-hidden">
+                <div class="re-errors-title">
+                    <i class="bi bi-exclamation-triangle"></i> Fix these rows
+                </div>
+                <ul id="errorList"></ul>
+            </div>
+
+            <div class="re-section-label">
+                <span>NEXT UP</span><span id="queueCount" class="re-count">0</span>
+            </div>
+            <ol id="nextUp" class="re-nextup">
+                <li class="re-empty">Load a spreadsheet to stage orders.</li>
+            </ol>
+
+            <div class="re-progress-wrap">
+                <div class="re-progress"><div id="progressBar" class="re-progress-bar"></div></div>
+                <div class="re-progress-meta">
+                    <span id="progressText">0 / 0 rows</span>
+                    <span id="progressPct">0%</span>
+                </div>
+            </div>
+
+            <a class="re-sample-link" href="{% static 'sample/sample_orders.xlsx' %}" download>
+                <i class="bi bi-download"></i> Download sample Excel
+            </a>
+        </section>
+
+        <!-- 2 · ORDER BOOK ----------------------------------------------->
+        <section class="re-panel re-book" aria-labelledby="bookTitle">
+            <div class="re-panel-head">
+                <span class="re-step">2</span>
+                <h2 id="bookTitle">Order book</h2>
+                <select id="resourceSelect" class="re-select" aria-label="Resource">
+                    <option value="">No file</option>
+                </select>
+                <div class="re-tabs" role="tablist">
+                    <button type="button" class="re-tab is-active" data-view="ladder">Ladder</button>
+                    <button type="button" class="re-tab" data-view="tree">Heap tree</button>
+                </div>
+            </div>
+
+            <div id="ladderView" class="re-book-view">
+                <div class="re-book-head">
+                    <span>PRICE</span><span>DEPTH</span><span>QTY</span><span>ORD</span>
+                </div>
+                <div id="askLevels" class="re-levels re-asks"></div>
+                <div class="re-spread">
+                    <span class="re-spread-item"><em>SPREAD</em><b id="spreadValue">—</b></span>
+                    <span class="re-spread-item"><em>LAST</em><b id="lastPrice">—</b></span>
+                    <span class="re-spread-item"><em>BOOK</em><b id="bookOrders">0</b></span>
+                </div>
+                <div id="bidLevels" class="re-levels re-bids"></div>
+            </div>
+
+            <div id="treeView" class="re-book-view is-hidden">
+                <div class="re-tree-grid">
+                    <div class="re-tree-col">
+                        <div class="re-tree-title bid">BIDS · max-heap</div>
+                        <svg id="bidTree" class="re-tree" role="img" aria-label="Buy heap tree"></svg>
+                    </div>
+                    <div class="re-tree-col">
+                        <div class="re-tree-title ask">ASKS · min-heap</div>
+                        <svg id="askTree" class="re-tree" role="img" aria-label="Sell heap tree"></svg>
+                    </div>
+                </div>
+                <p class="re-hint">Showing the first 7 nodes of the raw heap array. The root is always the best price.</p>
+            </div>
+        </section>
+
+        <!-- 3 · TELEMETRY ------------------------------------------------>
+        <section class="re-panel re-telemetry" aria-labelledby="telemetryTitle">
+            <div class="re-panel-head">
+                <span class="re-step">3</span>
+                <h2 id="telemetryTitle">Telemetry</h2>
+                <span id="telemetryMode" class="re-badge">live</span>
+            </div>
+
+            <div class="re-stats">
+                <div class="re-stat"><span>RSS</span><b id="statRss">—</b></div>
+                <div class="re-stat"><span>PY HEAP</span><b id="statPy">—</b></div>
+                <div class="re-stat"><span>PEAK</span><b id="statPeak">—</b></div>
+                <div class="re-stat"><span>CPU</span><b id="statCpu">—</b></div>
+                <div class="re-stat"><span>MATCH AVG</span><b id="statMatchAvg">—</b></div>
+                <div class="re-stat"><span>ORDERS</span><b id="statOrders">0</b></div>
+                <div class="re-stat"><span>TRADES</span><b id="statTrades">0</b></div>
+                <div class="re-stat"><span>VOLUME</span><b id="statVolume">0</b></div>
+                <div class="re-stat"><span>QUEUE</span><b id="statQueue">0</b></div>
+                <div class="re-stat"><span>HEAP OPS</span><b id="statHeapOps">0</b></div>
+            </div>
+
+            <div class="re-chart-card">
+                <div class="re-chart-title"><span>MEMORY</span><em>RSS · PY HEAP</em></div>
+                <div class="re-chart-wrap"><canvas id="memoryChart"></canvas></div>
+            </div>
+            <div class="re-chart-card">
+                <div class="re-chart-title"><span>THROUGHPUT</span><em>TRADES / SEC</em></div>
+                <div class="re-chart-wrap"><canvas id="throughputChart"></canvas></div>
+            </div>
+        </section>
+
+        <!-- 4 · TRADE TAPE ----------------------------------------------->
+        <section class="re-panel re-tape" aria-labelledby="tapeTitle">
+            <div class="re-panel-head">
+                <span class="re-step">4</span>
+                <h2 id="tapeTitle">Trade tape</h2>
+                <span id="tradeCount" class="re-badge">0 trades</span>
+            </div>
+            <div class="re-tape-table">
+                <div class="re-tape-head">
+                    <span>TIME</span><span>RESOURCE</span><span>QTY</span>
+                    <span>PRICE</span><span>BUY ↔ SELL</span><span>AMOUNT</span>
+                </div>
+                <div id="tradeRows" class="re-tape-rows"></div>
+                <div id="tapeEmpty" class="re-empty">Matched trades will stream in here.</div>
+            </div>
+        </section>
+
+        <!-- 5 · HEAP INTERNALS ------------------------------------------->
+        <section class="re-panel re-heaps" aria-labelledby="heapsTitle">
+            <div class="re-panel-head">
+                <span class="re-step">5</span>
+                <h2 id="heapsTitle">Heap internals</h2>
+                <span id="heapResource" class="re-badge">—</span>
+            </div>
+            <div class="re-heap-arrays">
+                <div class="re-heap-array">
+                    <div class="re-heap-label bid">BID ARRAY · max-heap</div>
+                    <code id="bidHeapArray">[]</code>
+                </div>
+                <div class="re-heap-array">
+                    <div class="re-heap-label ask">ASK ARRAY · min-heap</div>
+                    <code id="askHeapArray">[]</code>
+                </div>
+            </div>
+            <div class="re-complexity">
+                <span><b>peek</b> O(1)</span>
+                <span><b>push</b> O(log n)</span>
+                <span><b>pop</b> O(log n)</span>
+                <span><b>match</b> O(k log n)</span>
+                <span><b>space</b> O(n)</span>
+            </div>
+        </section>
+    </main>
+
+    <div id="toast" class="re-toast" role="status" aria-live="polite"></div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+<script type="module" src="{% static 'js/app.js' %}"></script>
+{% endblock %}

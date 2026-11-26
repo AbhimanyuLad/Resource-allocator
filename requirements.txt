@@ -1,0 +1,17 @@
+# Python 3.12
+# Core web stack
+Django==6.1.3
+channels==4.3.2
+daphne==4.2.3
+
+# Pure-Python database driver for the current MySQL setup
+PyMySQL==1.2.4
+
+# Settings from .env
+python-dotenv==1.2.4
+
+# Live process telemetry for the dashboard
+psutil==7.2.2
+
+# Excel support (sample-order generator / optional server-side validation)
+openpyxl==3.1.5
