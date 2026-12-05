@@ -54,6 +54,7 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    "django.contrib.humanize",
     "channels",
     "exchange.apps.ExchangeConfig",
 ]
@@ -81,6 +82,7 @@ TEMPLATES = [
                 "django.template.context_processors.csrf",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
+                "resource_exchange.context_processors.asset_version",
             ],
         },
     },
@@ -135,13 +137,18 @@ STATIC_URL = "static/"
 STATICFILES_DIRS = [BASE_DIR / "static"]
 STATIC_ROOT = BASE_DIR / "staticfiles"
 
+# Cache-busting token for the frontend modules. Bump this after editing JS or
+# CSS so an open browser does not keep using an older player.
+ASSET_VERSION = os.getenv("ASSET_VERSION", "20261205-2")
+
 # ---------------------------------------------------------------------------
 # ASGI / Channels
 # ---------------------------------------------------------------------------
 ASGI_APPLICATION = "resource_exchange.asgi.application"
 
-# The demo runs in a single process. Swap this for channels-redis if the
-# project is ever scaled to multiple workers.
+# One Daphne process for the demo. The session progress socket does not need
+# cross-process fan-out; a shared channel layer would be the next step if the
+# app were scaled out.
 CHANNEL_LAYERS = {
     "default": {
         "BACKEND": "channels.layers.InMemoryChannelLayer",
@@ -149,23 +156,35 @@ CHANNEL_LAYERS = {
 }
 
 # ---------------------------------------------------------------------------
-# Resource Exchange simulation
+# Media (uploaded and generated session workbooks, timeline files, analysis)
 # ---------------------------------------------------------------------------
-EXCHANGE_TELEMETRY_INTERVAL_MS = env_int("EXCHANGE_TELEMETRY_INTERVAL_MS", 500)
-EXCHANGE_TELEMETRY_SAMPLE_SECONDS = env_int("EXCHANGE_TELEMETRY_SAMPLE_SECONDS", 1)
+MEDIA_URL = "media/"
+MEDIA_ROOT = BASE_DIR / "media"
+
+# ---------------------------------------------------------------------------
+# Sessions
+# ---------------------------------------------------------------------------
+# Each session owns a directory under media/sessions/<id>/ containing the
+# source workbook, timeline.jsonl, and analysis.json.
+EXCHANGE_SESSION_DIR = Path(
+    os.getenv("EXCHANGE_SESSION_DIR", str(MEDIA_ROOT / "sessions"))
+)
+EXCHANGE_SESSION_MAX_ORDERS = env_int("EXCHANGE_SESSION_MAX_ORDERS", 250000)
+EXCHANGE_SESSION_MAX_UPLOAD_MB = env_int("EXCHANGE_SESSION_MAX_UPLOAD_MB", 50)
+EXCHANGE_SESSION_BATCH_SIZE = env_int("EXCHANGE_SESSION_BATCH_SIZE", 1000)
+
+# Test-only switch: process the session inline instead of in a worker thread.
+EXCHANGE_SESSION_SYNC = env_bool("EXCHANGE_SESSION_SYNC", False)
 EXCHANGE_ENABLE_TRACEMALLOC = env_bool("EXCHANGE_ENABLE_TRACEMALLOC", True)
-EXCHANGE_BOOK_DEPTH = env_int("EXCHANGE_BOOK_DEPTH", 12)
-EXCHANGE_HEAP_VIEW_LIMIT = env_int("EXCHANGE_HEAP_VIEW_LIMIT", 15)
 
-# Live-vs-lab routing. Files above either threshold are sent to the Data Lab.
-EXCHANGE_LIVE_ROW_LIMIT = env_int("EXCHANGE_LIVE_ROW_LIMIT", 5000)
-EXCHANGE_LIVE_FILE_SIZE_MB = env_int("EXCHANGE_LIVE_FILE_SIZE_MB", 2)
-
-# Data Lab
+# ---------------------------------------------------------------------------
+# Order generator (/tool)
+# ---------------------------------------------------------------------------
 EXCHANGE_LAB_MAX_ORDERS = env_int("EXCHANGE_LAB_MAX_ORDERS", 250000)
-EXCHANGE_LAB_MAX_UPLOAD_MB = env_int("EXCHANGE_LAB_MAX_UPLOAD_MB", 50)
 EXCHANGE_LAB_JOB_TTL_MINUTES = env_int("EXCHANGE_LAB_JOB_TTL_MINUTES", 60)
 EXCHANGE_LAB_MAX_JOBS = env_int("EXCHANGE_LAB_MAX_JOBS", 5)
+
+# Market Map aggregation
 EXCHANGE_MARKET_BUCKETS = env_int("EXCHANGE_MARKET_BUCKETS", 120)
 EXCHANGE_MARKET_PRICE_BINS = env_int("EXCHANGE_MARKET_PRICE_BINS", 28)
 

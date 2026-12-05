@@ -1,7 +1,10 @@
 from django.urls import path
 
-from .consumers import ExchangeConsumer
+from .consumers import SessionProgressConsumer
 
 websocket_urlpatterns = [
-    path("ws/exchange/", ExchangeConsumer.as_asgi()),
+    path(
+        "ws/sessions/<int:session_id>/",
+        SessionProgressConsumer.as_asgi(),
+    ),
 ]

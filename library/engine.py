@@ -178,9 +178,10 @@ class OrderBook:
     def submit(self, order: Order, *, build_snapshot: bool = True) -> MatchResult:
         """Match an incoming order and rest whatever cannot be filled.
 
-        ``build_snapshot=False`` skips the O(n log n) book snapshot. Batch
-        consumers that only need fills and stats should use it; the live
-        exchange uses the default because it sends the book to the dashboard.
+        ``build_snapshot=False`` skips the O(n log n) book snapshot. The
+        session processor uses it because it only needs fills, final order
+        states, and aggregate statistics; the browser rebuilds the book from
+        the replay timeline.
         """
         if order.resource != self.resource:
             raise ValueError(

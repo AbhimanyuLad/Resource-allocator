@@ -1,4 +1,4 @@
-"""Generate a timestamped sample order workbook for the dashboard."""
+"""Generate a timestamped sample order workbook for the session library."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ HEADERS = ["timestamp", "customer_code", "resource", "side", "quantity", "price"
 
 
 class Command(BaseCommand):
-    help = "Generate a sample .xlsx order file for the Resource Exchange dashboard."
+    help = "Generate a sample .xlsx order file for the session library."
 
     def add_arguments(self, parser):
         parser.add_argument("--rows", type=int, default=240)
@@ -121,7 +121,7 @@ class Command(BaseCommand):
         readme_lines = [
             ("Resource Exchange — sample order file", True),
             ("", False),
-            ("Load this file in the dashboard, or build your own with:", False),
+            ("Upload this file in the session library, or build your own with:", False),
             ("timestamp | customer_code | resource | side | quantity | price", False),
             ("", False),
             ("timestamp: ISO-ish datetime, Excel date, or HH:MM:SS.mmm", False),

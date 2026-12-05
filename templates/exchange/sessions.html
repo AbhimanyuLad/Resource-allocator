@@ -1,0 +1,226 @@
+{% extends 'base.html' %}
+{% load static humanize %}
+
+{% block title %}Sessions · Resource Exchange{% endblock %}
+{% block body_class %}re-site-page{% endblock %}
+{% block description %}Upload an order workbook, watch it process, and open its replay session.{% endblock %}
+
+{% block content %}
+<div class="re-site">
+    <header class="re-topbar re-site-topbar">
+        {% include "partials/nav.html" %}
+    </header>
+
+    <main class="re-page">
+        <section class="re-page-head">
+            <div>
+                <span class="re-eyebrow">SESSIONS · ONE WORKBOOK, ONE RUN</span>
+                <h1>Every upload becomes a replayable session.</h1>
+                <p>
+                    The server parses the workbook, matches every order through the heap engine,
+                    and writes a compact timeline. When it is ready, open the session and use the
+                    transport bar like a media player.
+                </p>
+            </div>
+            <div class="re-page-head-actions">
+                <a class="re-btn" href="{% static 'sample/sample_orders.xlsx' %}" download>
+                    <i class="bi bi-download"></i> Sample workbook
+                </a>
+                <a class="re-btn" href="{% url 'tool' %}">
+                    <i class="bi bi-stars"></i> Generate one instead
+                </a>
+            </div>
+        </section>
+
+        <!-- ============================================================
+             UPLOAD
+             ============================================================ -->
+        <section class="re-upload-panel" id="new">
+            <div class="re-panel-head">
+                <span class="re-step">+</span>
+                <h2>New session</h2>
+                <button class="re-info-btn" type="button" data-info="session-upload"
+                        aria-label="About session uploads">i</button>
+                <span class="re-badge">one file = one run</span>
+            </div>
+
+            <form id="sessionUploadForm" class="re-upload-form" novalidate>
+                <div class="re-upload-grid">
+                    <label id="sessionDropzone" class="re-dropzone re-dropzone-large" for="sessionFileInput">
+                        <i class="bi bi-file-earmark-spreadsheet"></i>
+                        <span class="re-drop-title">Drop an .xlsx workbook</span>
+                        <span class="re-drop-sub">or click to browse</span>
+                        <span id="sessionFileName" class="re-upload-file-name is-hidden"></span>
+                        <input id="sessionFileInput" type="file" accept=".xlsx" hidden>
+                    </label>
+
+                    <div class="re-upload-fields">
+                        <label class="re-field">
+                            <span>Session name <em class="re-field-optional">optional</em></span>
+                            <input id="sessionName" type="text" maxlength="140"
+                                   placeholder="e.g. Volatile open · seed 7">
+                        </label>
+                        <div class="re-upload-field-row">
+                            <label class="re-field">
+                                <span>Default resource</span>
+                                <input id="sessionDefaultResource" type="text"
+                                       placeholder="DEFAULT" maxlength="255">
+                            </label>
+                            <label class="re-field">
+                                <span>Session date</span>
+                                <input id="sessionDate" type="date">
+                            </label>
+                        </div>
+                        <p class="re-field-hint">
+                            The default resource is used only for rows whose resource cell is empty.
+                            Up to {{ max_orders|intcomma }} orders and {{ max_upload_mb }} MB per workbook.
+                        </p>
+                    </div>
+                </div>
+
+                <div class="re-upload-actions">
+                    <button id="sessionUploadBtn" class="re-btn re-btn-primary" type="submit" disabled>
+                        <i class="bi bi-cpu"></i> Process session
+                    </button>
+                    <span id="sessionUploadHint" class="re-field-hint">
+                        Choose a workbook to enable processing.
+                    </span>
+                </div>
+
+                <div id="sessionUploadProgress" class="re-upload-progress is-hidden">
+                    <div class="re-progress"><div id="sessionUploadBar" class="re-progress-bar"></div></div>
+                    <div class="re-progress-meta">
+                        <span id="sessionUploadText">Uploading…</span>
+                        <span id="sessionUploadPct">0%</span>
+                    </div>
+                </div>
+
+                <div id="sessionUploadError" class="re-errors is-hidden" role="alert">
+                    <div class="re-errors-title"><i class="bi bi-exclamation-triangle"></i> Upload failed</div>
+                    <p id="sessionUploadErrorMessage"></p>
+                </div>
+            </form>
+        </section>
+
+        <!-- ============================================================
+             SESSION LIST
+             ============================================================ -->
+        <section class="re-session-list-section">
+            <div class="re-section-title-row">
+                <div>
+                    <span class="re-eyebrow">LIBRARY</span>
+                    <h2>Your sessions</h2>
+                </div>
+                <span class="re-badge">{{ sessions|length }} shown</span>
+            </div>
+
+            {% if sessions %}
+                <div class="re-session-grid">
+                    {% for session in sessions %}
+                        <article class="re-session-card" data-session-id="{{ session.pk }}"
+                                 data-status="{{ session.status }}"
+                                 data-url="{% url 'session_detail' session.pk %}">
+                            <div class="re-session-card-top">
+                                <span class="re-pill js-session-status
+                                    {% if session.is_ready %}re-pill-ok
+                                    {% elif session.is_failed %}re-pill-bad
+                                    {% else %}re-pill-warn{% endif %}">
+                                    <span class="re-dot"></span>
+                                    <span class="js-session-status-text">{{ session.get_status_display }}</span>
+                                </span>
+                                <span class="re-session-date">{{ session.started_at|date:"d M Y · H:i" }}</span>
+                            </div>
+
+                            <h3 class="re-session-title">
+                                {% if session.is_ready %}
+                                    <a href="{% url 'session_detail' session.pk %}">{{ session.display_name }}</a>
+                                {% else %}
+                                    {{ session.display_name }}
+                                {% endif %}
+                            </h3>
+                            <p class="re-session-file">
+                                <i class="bi bi-file-earmark-spreadsheet"></i>
+                                {{ session.file_name }}
+                                <span>· {{ session.source_kind|capfirst }}</span>
+                            </p>
+
+                            {% if session.is_ready %}
+                                <div class="re-session-stats">
+                                    <div><span>ORDERS</span><strong>{{ session.order_count|intcomma }}</strong></div>
+                                    <div><span>TRADES</span><strong>{{ session.trade_count|intcomma }}</strong></div>
+                                    <div><span>RESOURCES</span><strong>{{ session.resource_count }}</strong></div>
+                                    <div><span>DURATION</span><strong>{{ session.duration_label }}</strong></div>
+                                </div>
+                                <div class="re-session-card-actions">
+                                    <a class="re-btn re-btn-primary" href="{% url 'session_detail' session.pk %}">
+                                        <i class="bi bi-play-fill"></i> Open replay
+                                    </a>
+                                    <a class="re-btn" href="{% url 'session_detail' session.pk %}#analytics"
+                                       data-session-analytics>
+                                        <i class="bi bi-bar-chart-line"></i> Analytics
+                                    </a>
+                                </div>
+                            {% elif session.is_processing %}
+                                <div class="re-session-progress">
+                                    <div class="re-progress">
+                                        <div class="js-session-progress-bar re-progress-bar"
+                                             style="width: {{ session.progress }}%"></div>
+                                    </div>
+                                    <div class="re-progress-meta">
+                                        <span class="js-session-message">{{ session.message|default:"Processing…" }}</span>
+                                        <span class="js-session-progress-text">{{ session.progress }}%</span>
+                                    </div>
+                                </div>
+                                <div class="re-session-card-actions">
+                                    <a class="re-btn" href="{% url 'session_detail' session.pk %}">
+                                        <i class="bi bi-hourglass-split"></i> Watch progress
+                                    </a>
+                                </div>
+                            {% else %}
+                                <div class="re-session-error">
+                                    <i class="bi bi-exclamation-triangle"></i>
+                                    <span>{{ session.error|default:session.message }}</span>
+                                </div>
+                                {% if session.error_details %}
+                                    <ul class="re-session-error-list">
+                                        {% for detail in session.error_details|slice:":3" %}
+                                            <li>{{ detail }}</li>
+                                        {% endfor %}
+                                    </ul>
+                                {% endif %}
+                                <div class="re-session-card-actions">
+                                    <a class="re-btn re-btn-primary" href="{% url 'session_detail' session.pk %}">
+                                        <i class="bi bi-search"></i> View details
+                                    </a>
+                                    <a class="re-btn" href="{% url 'sessions' %}#new">
+                                        <i class="bi bi-arrow-repeat"></i> Try another workbook
+                                    </a>
+                                </div>
+                            {% endif %}
+                        </article>
+                    {% endfor %}
+                </div>
+            {% else %}
+                <div class="re-empty-state re-empty-state-large">
+                    <i class="bi bi-collection-play"></i>
+                    <h3>No sessions yet</h3>
+                    <p>Upload a workbook above, or generate a synthetic market in the order tool.</p>
+                    <a class="re-btn re-btn-primary" href="{% url 'tool' %}">Open the order tool</a>
+                </div>
+            {% endif %}
+        </section>
+    </main>
+
+    <footer class="re-site-footer">
+        <span>Resource Exchange · session library</span>
+        <span>Processing happens once; replay is local to the browser.</span>
+    </footer>
+</div>
+
+{% include "partials/toast.html" %}
+{% include "partials/info_modal.html" %}
+{% endblock %}
+
+{% block scripts %}
+<script type="module" src="{% static 'js/sessions.js' %}?v={{ asset_version }}"></script>
+{% endblock %}

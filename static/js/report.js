@@ -1,5 +1,5 @@
-import { openDialog } from "./info.js";
-import { themeTokens, onThemeChange } from "./theme.js";
+import { openDialog } from "./info.js?v=20261205-2";
+import { themeTokens, onThemeChange } from "./theme.js?v=20261205-2";
 import {
     escapeHtml,
     fmtCompact,
@@ -10,7 +10,7 @@ import {
     fmtSeconds,
     fmtShortTime,
     hexToRgba,
-} from "./utils.js";
+} from "./utils.js?v=20261205-2";
 
 let lastRender = null;
 
@@ -277,7 +277,7 @@ export function renderReport(container, report, { embedded = false, includeEvent
     const matching = report.matching || {};
     const process = report.process || {};
     const series = report.series || [];
-    const mode = report.mode === "lab" ? "Data Lab" : "Live run";
+    const mode = report.mode === "session" ? "Session" : "Run";
     const sourceName =
         report.run?.file_name || report.source?.file_name || report.title || "";
     const status = report.run?.status || report.source?.kind || "";
@@ -349,6 +349,9 @@ export function renderReport(container, report, { embedded = false, includeEvent
         statCard("CPU avg", fmtPct(process.cpu_percent), "sampled"),
         statCard("Threads", fmtInt(process.threads)),
         statCard("Uptime", fmtSeconds(process.uptime_s), "process"),
+        statCard("Parse", fmtSeconds(process.parse_s), "workbook"),
+        statCard("Matching", fmtSeconds(process.matching_s), "heaps"),
+        statCard("DB save", fmtSeconds(process.save_s), "batch inserts"),
     ].join("");
 
     const header = embedded

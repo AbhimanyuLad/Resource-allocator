@@ -1,4 +1,4 @@
-"""Server-side order-workbook parser for large Data Lab uploads."""
+"""Server-side order-workbook parser for session uploads."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from openpyxl import load_workbook
 from openpyxl.utils.datetime import from_excel
 
 from .generator import BUY, SELL, LabCancelled, LabOrder
+from .timing import wall_clock_ms
 
 ALIASES = {
     "timestamp": {
@@ -22,30 +23,71 @@ ALIASES = {
         "order_timestamp",
         "executed_at",
         "created_at",
+        "order_date",
+        "trade_date",
+        "trade_time",
+        "session_time",
+        "simulation_time",
+        "date_time",
     },
     "customer_code": {
         "customer_code",
         "customer",
         "customer_id",
+        "customer_name",
         "user_id",
         "user",
         "account",
         "client",
         "client_code",
+        "client_id",
         "trader",
+        "trader_id",
+        "participant",
+        "participant_code",
     },
     "resource": {
         "resource",
         "resource_name",
+        "resource_type",
         "symbol",
         "instrument",
         "asset",
         "commodity",
+        "commodity_name",
         "market",
+        "product",
+        "item",
     },
-    "side": {"side", "type", "action", "order_type", "buy_sell", "direction"},
-    "quantity": {"quantity", "qty", "amount", "volume", "size", "units"},
-    "price": {"price", "unit_price", "rate", "value", "limit_price"},
+    "side": {
+        "side",
+        "type",
+        "action",
+        "order_type",
+        "order_side",
+        "buy_sell",
+        "buy_or_sell",
+        "bid_ask",
+        "direction",
+    },
+    "quantity": {
+        "quantity",
+        "qty",
+        "amount",
+        "volume",
+        "size",
+        "units",
+        "order_quantity",
+    },
+    "price": {
+        "price",
+        "unit_price",
+        "order_price",
+        "trade_price",
+        "rate",
+        "value",
+        "limit_price",
+    },
 }
 REQUIRED = ("timestamp", "side", "quantity", "price")
 
@@ -253,7 +295,15 @@ def parse_workbook(
             resource = str(value("resource") or fallback_resource).strip().upper()
             if not resource:
                 errors.append(f"Row {row_number}: resource is required")
+            elif len(resource) > 255:
+                errors.append(
+                    f"Row {row_number}: resource is longer than 255 characters"
+                )
             customer = str(value("customer_code") or f"C-{row_number}").strip()
+            if len(customer) > 255:
+                errors.append(
+                    f"Row {row_number}: customer_code is longer than 255 characters"
+                )
 
             if timestamp is None or side is None or quantity is None or price is None:
                 if len(errors) > 300:
@@ -264,7 +314,7 @@ def parse_workbook(
                 LabOrder(
                     row_number=row_number,
                     timestamp=timestamp,
-                    timestamp_ms=int(timestamp.timestamp() * 1000),
+                    timestamp_ms=wall_clock_ms(timestamp),
                     customer_code=customer,
                     resource=resource,
                     side=side,

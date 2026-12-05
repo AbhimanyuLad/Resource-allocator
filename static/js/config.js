@@ -1,9 +1,18 @@
 let cachedConfig = null;
+let cachedId = null;
 
-export function getConfig() {
-    if (cachedConfig) return cachedConfig;
-    const element = document.getElementById("re-config");
+/**
+ * Read the page's JSON config block.
+ *
+ * The old single-page dashboard used ``re-config``. The new pages each carry
+ * their own block (``re-session-config``, ``re-tool-config``), so the caller
+ * names the element it expects.
+ */
+export function getConfig(elementId = "re-config") {
+    if (cachedConfig && cachedId === elementId) return cachedConfig;
+    const element = document.getElementById(elementId);
     cachedConfig = element ? JSON.parse(element.textContent) : {};
+    cachedId = elementId;
     return cachedConfig;
 }
 

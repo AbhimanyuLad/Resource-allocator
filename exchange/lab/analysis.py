@@ -1,20 +1,21 @@
-"""Fast in-memory batch analysis for the Data Lab.
+"""Fast in-memory batch analysis for sessions.
 
-This module deliberately avoids Django and the database. It reuses the same
-``ExchangeEngine`` as the live exchange, which keeps the data-structure story
-honest: the large dataset is matched by the same heaps.
+This module deliberately avoids Django and the database. It runs the same
+``ExchangeEngine`` that powers the rest of the project, so a 200,000-row
+session is matched by the same per-resource heaps as a 100-row toy file.  An
+optional ``event_cb`` lets the session builder record a compact replay line
+without doing a second pass over the orders.
 """
 
 from __future__ import annotations
 
-import math
 import time
 from collections import defaultdict
-from datetime import datetime
 
 from library.engine import BUY, SELL, ExchangeEngine, Order as EngineOrder
 
 from .generator import LabCancelled, LabOrder
+from .timing import wall_clock_ms
 
 
 def _percentiles(values: list[float]) -> dict:
@@ -97,6 +98,7 @@ def analyze_orders(
     price_bins: int = 28,
     progress_cb=None,
     cancel_event=None,
+    event_cb=None,
 ) -> dict:
     if not orders:
         raise ValueError("No orders to analyse.")
@@ -124,7 +126,6 @@ def analyze_orders(
     total_quantity = 0
 
     buckets: dict[str, dict[int, dict]] = defaultdict(dict)
-    resource_prices: dict[str, list[float]] = defaultdict(list)
     resource_stats: dict[str, dict] = defaultdict(
         lambda: {
             "orders": 0,
@@ -192,22 +193,30 @@ def analyze_orders(
                 "status": "COMPLETED",
             }
             trades.append(trade)
-            resource_prices[resource].append(fill.price)
             stats = resource_stats[resource]
             stats["trades"] += 1
             stats["volume"] += fill.quantity
             stats["amount"] += trade["amount"]
             stats["last_price"] = fill.price
 
-            bucket_index = min(max_bucket, max(0, int((fill.executed_at.timestamp() * 1000 - start_ms) // bucket_ms)))
+            executed_ms = wall_clock_ms(fill.executed_at)
+            bucket_index = min(
+                max_bucket, max(0, int((executed_ms - start_ms) // bucket_ms))
+            )
             bucket = buckets[resource].setdefault(bucket_index, _bucket_template())
             _update_bucket(
                 bucket,
                 fill.price,
                 fill.quantity,
                 order.side,
-                int(fill.executed_at.timestamp() * 1000),
+                executed_ms,
             )
+
+        # A replay consumer can record exactly what happened to this order:
+        # its fills, its final remaining quantity, and the heap statistics.
+        # The session builder uses this to write one compact timeline line.
+        if event_cb is not None:
+            event_cb(index, order, result)
 
         if index % step == 0 or index == total:
             if progress_cb:

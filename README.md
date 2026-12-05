@@ -1,114 +1,110 @@
 # Resource Exchange
 
-**Resource Exchange** is a single-page live matching-engine lab and a synthetic
-market-data workbench. It replays timestamped order workbooks against a
-price-time priority exchange, streams the book and process telemetry to the
-browser, and can generate and batch-analyse 100,000–200,000 orders in the Data
-Lab.
+**Resource Exchange** is a session-based matching-engine lab and a synthetic
+market-data workbench. Upload one order workbook, and the server matches every
+order through price-time heaps once, writes a compact replay timeline, and
+hands the browser a recording you can play, pause, scrub backwards, fast
+forward, and replay like a soundtrack.
 
-The project is deliberately small: Django + Channels + vanilla JavaScript, no
-Node build step, no Redis, and no Celery. It is a data-structures demonstration
-first and a production exchange second. The About page is a written engineering
-report on why the exchange is built around heaps:
+It is a data-structures demonstration first. The About page is a written
+engineering report on why the exchange is built around heaps.
 
-- Live: `/`
-- Data Lab: `/?view=lab`
-- About / report: `/about/`
+- Home: `/`
+- Sessions: `/sessions/`
+- Session player: `/session/<id>/`
+- Order tool: `/tool/`
+- Heap report: `/about/`
 
 ---
 
-## What it does
+## What a session is
 
-1. **Live Exchange.** Drop a small `.xlsx` workbook into the browser. SheetJS
-   validates and stages the rows in a **min-heap keyed by timestamp**; a
-   simulation clock streams them through `/ws/exchange/` at 0.5x–20x. The
-   server matches each order against per-resource heaps and persists runs,
-   orders, fills, and trades in MySQL.
-2. **Data Lab.** Generate a synthetic workbook with participant profiles,
-   bursty arrivals, volatility regimes, and price shocks, or upload an existing
-   workbook. The server matches 1–2 lakh orders in memory with the same engine,
-   without per-order database writes. The result includes the Market Map,
-   analytics report, generated workbook, and Excel exports.
-3. **Automatic routing.** The live uploader detects large workbooks (more than
-   5,000 orders or 2 MB by default), explains why, and switches to the Data Lab
-   automatically. The URL becomes `?view=lab`; the threshold is configurable.
-4. **Market Map.** A third order-book view: OHLC candles over a traded-volume
-   heatmap, buy/sell volume bars, adaptive time buckets, a table view, and an
-   info panel explaining the marks.
-5. **Analytics report.** Run and process consumption: orders, trades, fill
-   rate, latency percentiles, heap operations, RSS, Python heap, CPU time,
-   threads, uptime, per-resource activity, and time-series charts. Live runs
-   persist telemetry samples; Data Lab jobs sample their generation/analysis.
-6. **Exports.** The trade tape and Data Lab exports download all trades as an
-   Excel workbook. The analytics report can also be exported.
-7. **Light/dark theme, sticky top bar, scrollable work areas, and info “i”
-   buttons** throughout the dashboard and lab.
+A **session** is one workbook run.
+
+1. **Upload.** Drop an `.xlsx` with `timestamp`, `customer_code`, `resource`,
+   `side`, `quantity`, and `price` columns. The server stores it under
+   `media/sessions/<id>/source.xlsx`.
+2. **Process.** A background worker parses every row, matches the whole file
+   with the same per-resource buy max-heap / sell min-heap engine used
+   everywhere in this project, and records each order's outcome.
+3. **Persist.** Orders and trades are bulk-inserted into the database. A
+   compact `timeline.jsonl` and an `analysis.json` are written next to the
+   source workbook.
+4. **Play.** The session page streams the timeline with a `ReadableStream` and
+   replays it locally. Seeking backwards resets the browser heaps and replays
+   the event log up to the target, so rewind is exact and needs no server
+   round trip per order. A small WebSocket at `/ws/sessions/<id>/` pushes
+   processing progress while the workbook is being built.
+5. **Analyse.** The Analytics tab reports the complete session: KPI summary,
+   Market Map, latency percentiles, heap operations, process memory, and Excel
+   exports.
+
+Processing is deliberately separate from playback. A 100,000-row workbook does
+not become 100,000 WebSocket messages or 100,000 database round trips; it
+becomes one batch job and one replay file.
+
+---
+
+## Features
+
+- **Session library.** Upload workbooks, watch processing progress, and reopen
+  any ready session.
+- **Transport controls.** Play/pause, previous/next order, jump to start/end,
+  scrub, and 0.5x–60x speed.
+- **Replayed order book.** Ladder, heap tree, and raw heap arrays rebuilt in
+  the browser from the timeline.
+- **Progressive Market Map.** Candles, volume heatmap, and buy/sell volume
+  bars up to the current replay position.
+- **Complete analytics.** Fill rate, volume, latency percentiles, heap
+  operations, process RSS / Python heap / CPU / threads, and per-resource
+  tables.
+- **Exports.** Source workbook, every trade, and the analytics report as Excel
+  files.
+- **Order tool.** Generate 1–250k synthetic orders with participant profiles,
+  bursty arrivals, volatility regimes, price shocks, and reproducible seeds.
+- **Light/dark theme** and a field guide behind the small “i” buttons.
 
 ---
 
 ## Architecture
 
-### Live Exchange
-
 ```
- Excel workbook
-      │  SheetJS (browser)
-      ▼
- staging min-heap (timestamp)
-      │  simulation clock: play / pause / step / speed / reset
-      ▼
- WebSocket /ws/exchange/  ───────────►  Channels consumer
-                                            │ database_sync_to_async
-                                            ▼
-                                   ExchangeService
-                                    ├─ per-resource OrderBooks
-                                    │   ├─ buy max-heap
-                                    │   └─ sell min-heap
-                                    ├─ MatchStats + Metrics
-                                    └─ Run / Order / Trade / TelemetrySample
-                                            │
-          ack {order, fills, book, heap, metrics}
-          telemetry {RSS, Py heap, CPU, ops, ...}
-                                            ▼
-                              single-page dashboard
-```
-
-The browser owns the live clock, the staged queue, and the playback controls.
-The server re-validates every order. The clock is clamped to the in-flight order
-so the displayed time never runs ahead of the orders actually processed.
-
-### Data Lab
-
-```
- presets + parameters
-      │
-      ▼
- generator ──► synthetic .xlsx (XlsxWriter) ──► download / upload
-      │
-      ▼
- in-memory batch matcher (same OrderBook engine)
-      ├─ fills + trades
-      ├─ OHLC / volume / heatmap buckets
-      ├─ latency percentiles + histogram
-      ├─ process samples (RSS, Py heap, CPU)
-      └─ report + trade export
-      │
-      ▼
- full-screen lab UI: Market Map · analytics · events · downloads
+ Order workbook (.xlsx)
+        │
+        ▼
+ parse_workbook (openpyxl, server)
+        │
+        ▼
+ analyze_orders ── ExchangeEngine ── per-resource heaps
+        │                 ├─ buy max-heap
+        │                 └─ sell min-heap
+        │
+        ├── timeline.jsonl   one compact event per order
+        ├── analysis.json    KPI summary, Market Map, report
+        └── bulk_create      Order + Trade rows (batched)
+        │
+        ▼
+ Session status: PROCESSING → READY
+        │
+        ▼
+ Browser session player
+        ├─ streams timeline.jsonl
+        ├── /ws/sessions/<id>/ pushes processing progress
+        ├─ rebuilds heaps + Market Map locally
+        └─ transport bar: play / pause / seek / replay
 ```
 
-The Data Lab avoids per-order database writes. That is what makes 1–2 lakh
-orders viable: the matching engine is fast, and the expensive part becomes
-generating the workbook and rendering the aggregate charts, not 200,000
-WebSocket round trips.
+### Why the replay file
 
-### Why the clock and thresholds matter
+The expensive part is parsing and matching. Once that is done, replay is just
+state application: a new resting order is a heap push, a fill is a pop or a
+quantity decrement, and a trade updates the tape and Market Map. The browser
+can apply that log thousands of times per second, so seeking and replaying are
+cheap.
 
-The live path measured roughly 7–8 acknowledged orders/second in a headless
-browser (it is intentionally per-order and database-backed). 100,000 orders
-through that path would take hours. The live limit defaults to 5,000 rows; large
-workbooks are routed to the Data Lab. Set `EXCHANGE_LIVE_ROW_LIMIT` and
-`EXCHANGE_LIVE_FILE_SIZE_MB` in `.env` to tune the split.
+The raw orders and trades are still persisted relationally for history and
+exports. The session pipeline uses `bulk_create` in batches instead of one
+query per order.
 
 ---
 
@@ -120,7 +116,8 @@ workbooks are routed to the Data Lab. Set `EXCHANGE_LIVE_ROW_LIMIT` and
 |---|---|---|
 | Buy heap (max) | `(-price, timestamp, sequence, order_id)` | Highest bid at the root |
 | Sell heap (min) | `(price, timestamp, sequence, order_id)` | Lowest ask at the root |
-| Staging heap (browser) | `(timestamp, row_number)` | Earliest order at the root |
+| Browser replay heaps | same keys, JavaScript | Seekable visual book |
+| Market buckets | adaptive time buckets | OHLC, heat, buy/sell volume |
 
 - `heapq` is a min-heap, so buys negate the price.
 - `sequence` is unique, so heap comparisons never fall through to order objects.
@@ -129,7 +126,7 @@ workbooks are routed to the Data Lab. Set `EXCHANGE_LIVE_ROW_LIMIT` and
 - Each resource gets its own `OrderBook`, so one resource's top-of-book cannot
   block matching on another.
 - Batch analysis passes `build_snapshot=False` to skip the O(n log n) book
-  snapshot that the live UI needs only per acknowledgement.
+  snapshot that replay does not need.
 
 The About page (`/about/`) contains the full report: what a trade is in this
 system, the heap diagram, the matching loop, a worst-case comparison against
@@ -200,8 +197,7 @@ python manage.py generate_sample_orders --rows 240
 ```
 
 The sample is written to `static/sample/sample_orders.xlsx` and linked from the
-dashboard. The lab generator creates its own downloads; the CLI sample command
-is a small quick-start file.
+session library. The order tool generates its own workbooks.
 
 ### 5. Run
 
@@ -210,23 +206,26 @@ python manage.py runserver
 ```
 
 Open <http://127.0.0.1:8000/>. `daphne` is first in `INSTALLED_APPS`, so
-`runserver` serves the ASGI application and the WebSocket endpoint in the same
-process.
+`runserver` serves the ASGI application. The timeline is an ordinary streaming
+HTTP response; `/ws/sessions/<id>/` is the only WebSocket endpoint and carries
+processing progress.
 
 ### 6. Tests
 
 ```bash
-python manage.py test
+python manage.py test --noinput
 ```
 
 The suite covers the matching engine, price-time priority, per-resource
-isolation, partial fills, persistence, WebSocket flow, generator determinism and
-validity, analysis aggregates, parser round trips, Data Lab job/API uploads and
-exports, live report aggregation, and the dashboard/About views.
+isolation, partial fills, workbook generation and parsing, analysis and replay
+timeline shape, session processing and persistence, API uploads and
+from-tool-job handoff, exports, the progress WebSocket, and the site pages.
+Session tests process inline (`EXCHANGE_SESSION_SYNC=True`) so they do not
+depend on a worker thread finishing before the assertion.
 
 ---
 
-## Excel format
+## Workbook format
 
 The first sheet is read; the header row is required. Column order does not
 matter and names are case-insensitive.
@@ -238,162 +237,137 @@ matter and names are case-insensitive.
 
 - **timestamp** — Excel date, ISO datetime, `YYYY-MM-DD HH:MM:SS`, or
   `HH:MM:SS.mmm` (combined with the session date). Required.
-- **customer_code** — optional; falls back to `C-<row>`.
+- **customer_code** — optional; falls back to `C-<row>`. Up to 255 characters
+  (long account keys and email-style identifiers are supported).
 - **resource** — optional only if a default resource is supplied. Names are
-  uppercased.
+  uppercased; up to 255 characters.
 - **side** — `BUY` / `B` / `BID`, or `SELL` / `S` / `ASK` / `OFFER`.
 - **quantity** — positive whole number.
 - **price** — positive number; currency symbols and commas are stripped.
 
-Common aliases are accepted (`time`, `user_id`, `symbol`, `qty`, `rate`, etc.).
-Invalid rows are reported with their Excel row numbers.
+Common aliases are accepted (`time`, `order_date`, `user_id`, `participant`,
+`symbol`, `product`, `qty`, `order_side`, `rate`, etc.). Invalid rows fail the
+session with their workbook row numbers. Both the session library card and the
+failed session page show the recorded error details, so a malformed file does
+not have to be guessed at.
 
 ---
 
-## Dashboard and Data Lab
+## Pages
 
-### Live controls
+### `/` — Home
+
+Explains the session model, links to the session library and order tool, shows
+aggregate counts and recent sessions, and links to the heap engineering report.
+
+### `/sessions/` — Session library
+
+Upload an `.xlsx` (with optional name, default resource, and session date) and
+watch processing progress. Processing sessions poll their status endpoint and
+update in place; a completed session opens in the player.
+
+### `/session/<id>/` — Session player
+
+- **Replay tab:** transport bar, “last order” card, next-up queue, order book,
+  playback stats, trade tape, and heap internals.
+- **Analytics tab:** KPI tiles, the full-session Market Map, the report with
+  charts, and export links.
+
+Transport controls:
 
 | Control | Action |
 |---|---|
-| **Run** | Reset the server books, create a run, and start streaming |
-| **Pause / Resume** | Freeze or resume the simulation clock |
-| **Step** | Send exactly one due order |
-| **Reset** | Clear the current run and re-stage the same file |
-| **0.5x / 1x / 4x / 20x** | Simulation speed multiplier |
-| **Ladder / Heap tree / Market map** | Switch the order-book visualisation |
-| **Report** | Open the analytics report for the current run |
-| **Export** | Download all trades from the run as Excel |
-| `Space` | Start, pause, or resume |
-| `S` | Step one order |
-| `R` | Reset |
+| Play / pause | `Space` |
+| Stop (pause + return to start) | the stop button |
+| Previous / next order | `←` / `→` |
+| Jump to start / end | `Home` / `End` |
+| Scrub | drag the timeline |
+| Speed | 0.5x, 1x, 4x, 20x, 60x |
 
-### Data Lab
+The clock is wall-clock time from the workbook. Seeking backwards replays the
+event log from zero; the browser heaps and Market Map are rebuilt exactly.
 
-Open `Data Lab` in the header (or `/?view=lab`).
+### `/tool/` — Order tool
 
-**Generate & analyze** builds a synthetic workbook and matches it in memory.
-**Generate only** produces the workbook without analysis. **Analyze workbook**
-accepts an existing `.xlsx` on the server.
+Generate a real `.xlsx` with:
 
-Presets:
+- presets: balanced, volatile open, illiquid book, bursty event
+- total orders, simulated duration, start time, seed
+- resources and base prices, tick size, volatility, arrival model
+- buy bias, aggressive share, round-number bias, cross-resource correlation
+- order-size median and sigma
+- market-maker / retail / institution mix
 
-- **Balanced market** — steady two-sided flow and a healthy participant mix.
-- **Volatile open** — more volatility and aggressive flow.
-- **Illiquid book** — fewer market makers, wider passive quotes, thinner fills.
-- **Bursty event** — clustered news bursts and directional shocks.
+**Generate & open session** runs the generator, then hands the workbook to the
+session processor and opens the player. **Workbook only** just downloads the
+`.xlsx`.
 
-Parameters include total orders, duration, start, seed, resources and base
-prices, arrival model (Poisson / uniform / U-shaped / bursty), volatility,
-tick size, buy bias, aggressive share, round-number bias, cross-resource
-correlation, order-size median and sigma, and the market-maker / retail /
-institution mix. Info “i” buttons explain every group.
+### `/about/` — The heap report
 
-The generator reproduces a session from the seed and writes a Read Me sheet with
-the parameters, participant legend, and simulated event windows. Events include
-liquidity bursts (sometimes directionally biased), volatility regimes, and price
-jumps.
-
-### Market Map
-
-The Market Map aggregates trades into adaptive time buckets:
-
-- **Candles** — open, high, low, close of trade prices in each bucket.
-- **Heatmap** — traded volume at each price, on a continuous single-hue scale.
-- **Volume bars** — buy-initiated volume above the baseline, sell-initiated below.
-- **Table** — the exact bucket values, for readers who do not want to hover.
-- **Info** — what each mark means; no dual-axis is used.
-
-Price and volume have separate panels sharing one time axis. The heatmap uses a
-perceptual log-normalised opacity so sparse and dense sessions both remain
-readable.
-
-### Analytics report
-
-The live Report button (and the Data Lab report section) shows:
-
-- Orders, trades, volume, fill rate, duration, orders/sec, trades/sec
-- Matching average, p50, p95, p99, max latency, heap operations, book size
-- Process RSS now/peak, Python heap now/peak, CPU time, average CPU, threads,
-  uptime, sample count
-- Memory, CPU, latency (or latency distribution for batch jobs), and cumulative
-  order/trade charts
-- Per-resource activity and simulated events (lab)
-- Excel export of the report and all trades
-
-Live process metrics come from `psutil` and `tracemalloc`; live samples are
-stored in `TelemetrySample` roughly once per second. The Data Lab samples while
-generating and matching. The report distinguishes current vs peak and process
-lifetime vs this run.
-
-### Theme, layout, and help
-
-- Light/dark toggle in the header; the choice is remembered in `localStorage`.
-- Fixed top bar with independently scrolling live/lab work areas.
-- Small “i” buttons open a field-guide dialog explaining the staging heap,
-  clock, order book, heap tree, Market Map, telemetry, tape/export, report, and
-  every generator parameter.
-- The About page is the longer written report, with diagrams and the author’s
-  LinkedIn profile.
+The long-form data-structures write-up, including the price-time matching loop,
+complexity comparison, per-resource isolation, and where to see each piece in
+the UI.
 
 ---
 
-## WebSocket protocol
+## Session timeline format
 
-Endpoint: `ws://<host>/ws/exchange/`
+`timeline.jsonl` is newline-delimited JSON.
 
-Client → server:
-
-```json
-{"type": "start", "file_name": "orders.xlsx", "total_rows": 240}
-{"type": "order", "row": 12, "order": {
-  "customer_code": "C-001", "resource": "RICE", "side": "BUY",
-  "quantity": 20, "price": 101.25,
-  "timestamp": "2026-11-26T09:15:01.250Z"}}
-{"type": "book", "resource": "RICE"}
-{"type": "finish"}
-{"type": "reset"}
-{"type": "ping"}
-```
-
-Server → client:
+Line 1 is the header:
 
 ```json
-{"type": "connected", "service": "Resource Exchange", "telemetry_interval_ms": 500}
-{"type": "run_started", "run": {"id": 1, "total_rows": 240, "status": "RUNNING"}}
-{"type": "ack", "row": 12,
- "order": {"id": 42, "status": "FILLED", "remaining_quantity": 0},
- "trades": [{"buy_order_id": 42, "sell_order_id": 41, "quantity": 20,
-             "price": 101.25, "amount": 2025.0}],
- "book": {"resource": "RICE", "bids": [], "asks": [], "best_bid": null,
-          "best_ask": 101.5, "spread": null, "last_trade": 101.25},
- "heap": {"resource": "RICE", "bids": [], "asks": []},
- "metrics": {"elapsed_ms": 0.05, "pushes": 1, "pops": 1, "cumulative": {}},
- "run": {"processed_rows": 12}}
-{"type": "telemetry", "rss_mb": 84.5, "py_current_mb": 5.6, "py_peak_mb": 5.7,
- "cpu_percent": 3.0, "orders": 240, "trades": 215, "volume": 3473,
- "match_ms_avg": 0.06, "heap_ops": 268, "book_orders": 11, "books": {}}
-{"type": "run_finished", "run": {"status": "COMPLETED"}}
-{"type": "error", "row": 12, "message": "quantity must be a positive integer"}
+{"type":"session","version":1,"file_name":"orders.xlsx",
+ "resources":["RICE","STEEL"],"customers":["C-001","C-002"],
+ "start_ms":1764148500000,"end_ms":1764148530000,"order_count":240}
 ```
 
-### HTTP endpoints
+Every subsequent line is one order:
+
+```json
+[1764148500250, 0, 0, 1, 20, 101.25, 6, 14,
+ [[12, 13, 6, 100.25]]]
+```
+
+| Index | Meaning |
+|---|---|
+| 0 | wall-clock time in milliseconds |
+| 1 | customer index into the header codebook |
+| 2 | resource index into the header codebook |
+| 3 | 1 = BUY, 0 = SELL |
+| 4 | order quantity |
+| 5 | limit price |
+| 6 | executed quantity |
+| 7 | remaining quantity after matching |
+| 8 | fills: `[buySequence, sellSequence, quantity, price]` |
+
+Sequence numbers are 1-based positions in the timeline. They are the ids shown
+in the player, heap tree, and trade tape.
+
+---
+
+## HTTP API
 
 | Method | URL | Purpose |
 |---|---|---|
-| GET | `/` | Live dashboard (`?view=lab` opens the lab) |
-| GET | `/about/` | Heap engineering report |
-| POST | `/api/lab/jobs/` | Generate + analyze (JSON parameters) |
-| POST | `/api/lab/upload/` | Analyze an uploaded `.xlsx` |
-| GET | `/api/lab/jobs/<id>/` | Job progress/status |
-| GET | `/api/lab/jobs/<id>/result/` | Full lab result |
-| GET | `/api/lab/jobs/<id>/orders.xlsx` | Generated or source workbook |
-| GET | `/api/lab/jobs/<id>/trades.xlsx` | All lab trades |
-| GET | `/api/lab/jobs/<id>/report.xlsx` | Lab report |
-| POST | `/api/lab/jobs/<id>/cancel/` | Cancel a running job |
-| GET | `/api/runs/<id>/report/` | Live run report JSON |
-| GET | `/api/runs/<id>/report.xlsx` | Live report export |
-| GET | `/api/runs/<id>/trades.xlsx` | All live trades |
+| GET | `/` | Home |
+| GET | `/sessions/` | Session library |
+| GET | `/session/<id>/` | Player + analytics |
+| GET | `/tool/` | Order generator |
+| GET | `/about/` | Heap report |
+| POST | `/api/sessions/` | Upload a workbook and start processing |
+| POST | `/api/sessions/from-job/` | Create a session from a generated tool workbook |
+| GET | `/api/sessions/<id>/status/` | Processing status JSON |
+| GET | `/api/sessions/<id>/timeline/` | Stream `timeline.jsonl` |
+| GET | `/api/sessions/<id>/analysis/` | Full analysis JSON |
+| GET | `/api/sessions/<id>/source.xlsx` | Source workbook |
+| GET | `/api/sessions/<id>/trades.xlsx` | All trades |
+| GET | `/api/sessions/<id>/report.xlsx` | Analytics report |
+| WS | `/ws/sessions/<id>/` | Live processing progress |
+| POST | `/api/tool/jobs/` | Start workbook generation |
+| GET | `/api/tool/jobs/<id>/` | Generation status |
+| GET | `/api/tool/jobs/<id>/orders.xlsx` | Generated workbook |
+| POST | `/api/tool/jobs/<id>/cancel/` | Cancel generation |
 | GET | `/health/` | Health check |
 
 ---
@@ -405,86 +379,96 @@ Resource-Exchange/
 ├── manage.py
 ├── requirements.txt
 ├── .env.example
-├── resource_exchange/          # Django project config (settings, ASGI, URLs)
+├── resource_exchange/          # Django config (settings, ASGI, URLs)
 ├── exchange/
-│   ├── consumers.py            # Channels consumer
-│   ├── services.py             # live matching + persistence + samples
-│   ├── telemetry.py            # psutil / tracemalloc snapshots
-│   ├── analytics.py            # live run report aggregation
-│   ├── exports.py              # Excel exports (openpyxl + XlsxWriter)
-│   ├── models.py               # Run, Resource, Order, Trade, TelemetrySample
+│   ├── models.py               # Session, Order, Trade, Resource, TelemetrySample
+│   ├── sessions.py             # parse → match → timeline → bulk save → report
+│   ├── views.py                # pages + session/tool APIs
+│   ├── urls.py
+│   ├── consumers.py            # session progress WebSocket
+│   ├── routing.py
+│   ├── exports.py              # session trade/report exports
+│   ├── telemetry.py            # psutil / tracemalloc process snapshots
 │   ├── lab/
 │   │   ├── generator.py        # synthetic orders + XlsxWriter workbook
-│   │   ├── parser.py           # server-side upload parser
-│   │   ├── analysis.py         # in-memory batch matcher + aggregates
-│   │   ├── jobs.py             # progress/cancel/result/temp-file manager
+│   │   ├── parser.py           # server-side workbook parser
+│   │   ├── analysis.py         # in-memory matcher + aggregates + event_cb
+│   │   ├── timing.py           # wall-clock timestamp helpers
+│   │   ├── jobs.py             # generation jobs for /tool
 │   │   └── presets.py
-│   ├── tests/                  # engine, service, consumer, lab, report, views
+│   ├── tests/
 │   └── management/commands/    # generate_sample_orders
 ├── library/engine.py           # pure-Python per-resource order books
 ├── templates/
-│   ├── partials/nav.html
-│   ├── exchange/dashboard.html # live + Data Lab SPA
-│   └── exchange/about.html     # long-form heap report
+│   ├── base.html
+│   ├── partials/               # nav, toast, info modal
+│   └── exchange/               # home, sessions, session, tool, about
 ├── static/
-│   ├── css/app.css
-│   ├── css/enhancements.css    # shell, theme, lab, Market Map, report, dialogs
-│   ├── css/about.css
-│   ├── js/                     # state, heap, excel, socket, charts, market,
-│   │                           # render, report, lab, theme, info, view, app
+│   ├── css/                    # app, enhancements, pages, about
+│   ├── js/
+│   │   ├── replay.js           # browser heaps + timeline application
+│   │   ├── session.js          # player controller
+│   │   ├── sessions.js         # library + upload
+│   │   ├── tool.js             # generator form
+│   │   ├── bookview.js         # ladder/tree/raw-array renderers
+│   │   ├── market.js           # Market Map canvas
+│   │   ├── report.js           # analytics report renderer
+│   │   └── ...
 │   ├── favicon.svg
 │   └── sample/sample_orders.xlsx
-└── .venv/                      # local only, ignored
+└── media/sessions/<id>/         # source.xlsx, timeline.jsonl, analysis.json
 ```
 
 ---
 
 ## Performance notes
 
-Measured on this machine with the pure Python pipeline:
+Measured on the development machine with the current session pipeline:
 
-| Stage | 20,000 orders | 200,000 orders |
-|---|---|---|
-| Generate synthetic rows | ~3 s | ~52 s |
-| Write `.xlsx` (XlsxWriter) | ~2 s | ~28 s |
-| Match + aggregate | ~2 s | ~26 s |
-| Peak RSS during the pipeline | ~80 MB | ~530 MB |
+| Measure | Result |
+|---|---|
+| 1,000 orders via `POST /api/sessions/` | **1.8–2.1 s** (parse 0.5 s · match 0.3 s · DB save 0.8 s) |
+| 5,000 orders via `POST /api/sessions/` | **7.9 s** (parse 2.1 s · match 1.5 s · DB save 4.2 s) |
+| 30,000 orders | roughly a minute, dominated by the relational save |
+| 30,000-event timeline load in Chrome | ~2 s |
 
-The live browser job includes polling, result rendering, and browser overhead;
-a 20k lab job completes in roughly 15 s in the development server. A 150k job
-measured around 3–4 minutes end-to-end, and large trade export (over 100k rows)
-can take about a minute the first time because it is written to the job
-directory. The progress panel reports each stage.
+The pipeline is already batched end to end. It parses the workbook once, matches
+it in one in-memory pass, writes the timeline in one pass, and writes orders and
+trades with `bulk_create` in configurable batches (`EXCHANGE_SESSION_BATCH_SIZE`,
+default 1,000). There are no per-order WebSocket messages or per-order database
+round trips. For very large files the relational save dominates; the report
+shows parse, matching, and DB-save timings separately.
 
-The batch matcher intentionally calls `build_snapshot=False`: the live path
-needs a book snapshot per acknowledgement, but the lab only needs fills and
-stats. That removes a quadratic cost from large runs.
+The replay player only applies state, so seeking and replaying do not repeat
+the matching work. `analyze_orders` intentionally calls
+`build_snapshot=False`: a session player can rebuild the book from the event
+log, so the matcher does not need to build a full snapshot per order.
 
 ---
 
 ## Notes and limitations
 
-- The demo runs **one active live simulation** at a time, uses an in-memory
-  channel layer, and keeps books in a single Daphne process. Scale-out would
-  need a shared channel layer and session-scoped books.
-- Live orders, fills, and trades are persisted. The **Data Lab does not write
-  per-order rows**; results live in the job process and in downloadable files.
-  That is deliberate for 1–2 lakh rows.
-- Live in-memory books are rebuilt empty on server restart. Reset/replay is the
-  intended demo flow.
-- **PyMySQL** is used as the MySQL driver. On this Windows machine the native
-  `mysqlclient` DLL is blocked by an Application Control policy;
-  `resource_exchange/__init__.py` calls `pymysql.install_as_MySQLdb()`. On
-  another machine you can switch to `mysqlclient` if you prefer.
-- At 20x the live browser may spend more time waiting for acknowledgements than
-  advancing the clock. The clock is clamped to the in-flight order so the
-  displayed time remains truthful. Use 1x/4x for a smoother visual replay, or
-  the Data Lab for large files.
-- Data Lab jobs run in a background thread in the Django process. For production
-  workloads, use a real worker queue.
+- Sessions are processed in a background thread inside the Django process.
+  For production workloads, use a real worker queue.
+- The application is a single-process demo using the in-memory Channels layer.
+  Uploaded files, timelines, analysis files, and the database are the durable
+  state; processing progress itself is not resumable after a hard restart.
+  Scale-out would need a shared channel layer and a real worker queue.
+- Old live runs from earlier versions are preserved by the rename migration
+  but marked `FAILED` / `stage="legacy"` because they have no replay timeline.
+  They are hidden from the session library but remain visible in Django admin
+  (where the `stage` column distinguishes them). They are not current uploads.
+- Workbooks may contain up to `EXCHANGE_SESSION_MAX_ORDERS` (default 250,000)
+  orders and `EXCHANGE_SESSION_MAX_UPLOAD_MB` (default 50 MB).
+- Session timelines, analysis JSON, status responses, and the player HTML are
+  sent with `Cache-Control: no-store`. Static JS/CSS URLs carry an
+  `ASSET_VERSION` token, so an update does not leave a browser using a stale
+  player or a cached timeline.
+- Session timestamps are treated as wall-clock values and displayed with UTC
+  getters, so the player shows exactly what the workbook contains on any
+  machine.
 - There is no authentication, rate limiting, settlement, margin, cancellation
-  flow, or market-order type. Cancellations and market orders are natural next
-  features; the generator currently emits limit orders only.
+  flow, or market-order type. The generator emits limit orders only.
 - This is a teaching/demo project, not production trading software.
 
 ---
@@ -493,7 +477,7 @@ stats. That removes a quadratic cost from large runs.
 
 **Abhimanyu Lad** — [LinkedIn](https://www.linkedin.com/in/abhimanyu-lad/)
 
-The About page is the project’s engineering report: what a trade means here, why
-the matching engine is two heaps, how a trade is executed, and what the same
-system would cost with a sorted array, an unsorted list, a hash map, or a
+The About page is the project’s engineering report: what a trade means here,
+why the matching engine is two heaps, how a trade is executed, and what the
+same system would cost with a sorted array, an unsorted list, a hash map, or a
 balanced tree instead.

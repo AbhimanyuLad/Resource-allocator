@@ -1,4 +1,4 @@
-"""Default parameters and presets for the synthetic Data Lab."""
+"""Default parameters and presets for the synthetic order generator."""
 
 DEFAULT_RESOURCES = [
     {"name": "RICE", "base_price": 100.0},

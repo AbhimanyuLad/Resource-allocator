@@ -5,7 +5,7 @@
 {% block body_class %}re-about-page{% endblock %}
 
 {% block head %}
-<link href="{% static 'css/about.css' %}" rel="stylesheet">
+<link href="{% static 'css/about.css' %}?v={{ asset_version }}" rel="stylesheet">
 {% endblock %}
 
 {% block content %}
@@ -28,8 +28,8 @@
                     structure underneath it.
                 </p>
                 <div class="re-about-hero-actions">
-                    <a class="re-btn re-btn-primary" href="/?view=live">Open the live exchange</a>
-                    <a class="re-btn" href="/?view=lab">Run the Data Lab</a>
+                    <a class="re-btn re-btn-primary" href="{% url 'sessions' %}">Browse replay sessions</a>
+                    <a class="re-btn" href="{% url 'tool' %}">Generate an order workbook</a>
                 </div>
             </div>
             <aside class="re-author-card">
@@ -100,7 +100,7 @@
     # then either stop or continue with the next root</code></pre>
                     <p>
                         A trade is therefore a relation between two orders, not a row in a
-                        ledger. The dashboard shows exactly that relation: the buy and sell
+                        ledger. The session player shows exactly that relation: the buy and sell
                         order IDs, the resource, the executed quantity, the midpoint price,
                         and the simulated time.
                     </p>
@@ -226,9 +226,10 @@
                         <div class="re-flow-step"><b>5</b><span>Push the unfilled incoming remainder.</span></div>
                     </div>
                     <p>
-                        The same loop powers both modes. The live exchange calls it once per
-                        order over a WebSocket; the Data Lab calls it in a tight in-memory
-                        loop for 100,000–200,000 orders.
+                        The same loop powers every session. The server calls it in a tight
+                        in-memory pass over the whole workbook, then records each outcome in a
+                        replay timeline. The browser can play that recording as many times as
+                        you like without matching anything again.
                     </p>
                 </div>
             </section>
@@ -303,11 +304,10 @@
                         <strong>The practical worst case.</strong>
                         With 200,000 orders and an unsorted or sorted list, the matching
                         loop performs on the order of <strong>20 billion</strong> comparisons
-                        or shifts. At Python speeds that is minutes to hours of CPU — and
-                        the live dashboard would spend that time doing nothing visible.
-                        The heap keeps the same O(n) memory but turns the per-order work into
-                        a logarithmic reheapify: the Data Lab can match the same dataset in
-                        seconds and report exactly how long it took.
+                        or shifts. At Python speeds that is minutes to hours of CPU. The heap
+                        keeps the same O(n) memory but turns the per-order work into a
+                        logarithmic reheapify: the session processor can match the same
+                        dataset in seconds and report exactly how long it took.
                     </div>
                     <p>
                         Memory is not the differentiator here. Both approaches are O(n) in
@@ -320,7 +320,7 @@
                         the next counterparty becomes a scan.
                     </p>
                     <p>
-                        The raw heap array in the dashboard is the proof of the memory
+                        The raw heap array in the replay panel is the proof of the memory
                         layout: a compact list of entries, root at index 0, children at
                         <code>2i+1</code> and <code>2i+2</code>. The heap tree tab draws
                         that same array as a tree.
@@ -362,7 +362,7 @@
                     </div>
                     <p>
                         The fix is a dictionary: <code>books[resource] = OrderBook()</code>.
-                        It also makes the dashboard honest: every resource gets its own
+                        It also makes the session player honest: every resource gets its own
                         ladder, heap tree, Market Map, and analytics row.
                     </p>
                 </div>
@@ -384,11 +384,11 @@
                     <div class="re-stat-row">
                         <div><span>HEAP ARRAY</span><strong>O(n)</strong><em>one entry per resting order</em></div>
                         <div><span>ROOT ACCESS</span><strong>O(1)</strong><em>no sorting</em></div>
-                        <div><span>200K MATCH</span><strong>seconds</strong><em>Data Lab, in memory</em></div>
+                        <div><span>200K MATCH</span><strong>seconds</strong><em>session processing, in memory</em></div>
                         <div><span>PROCESS RSS</span><strong>measured</strong><em>shown in the report</em></div>
                     </div>
                     <p>
-                        The dashboard separates <strong>RSS</strong> (the whole Python
+                        The session report separates <strong>RSS</strong> (the whole Python
                         process) from <strong>tracemalloc</strong> (Python allocations). The
                         analytics report adds peak RSS, CPU user/system time, latency
                         percentiles, and a sample timeline. That is the honest way to compare
@@ -398,39 +398,38 @@
                 </div>
             </section>
 
-            <section class="re-about-section" id="dashboard">
+            <section class="re-about-section" id="session-player">
                 <div class="re-section-number">07</div>
                 <div class="re-about-prose">
                     <span class="re-eyebrow">THE DEMONSTRATION</span>
                     <h2>Where you can see it happen</h2>
                     <div class="re-feature-grid">
                         <div class="re-feature-card">
-                            <b>Ladder</b>
-                            <span>The best prices and depth, level by level, with animated fills.</span>
+                            <b>Transport controls</b>
+                            <span>Play, pause, step, rewind, scrub, jump to the end, and replay.</span>
                         </div>
                         <div class="re-feature-card">
-                            <b>Heap tree</b>
-                            <span>The raw heap array drawn as a binary tree, root first.</span>
+                            <b>Ladder and heap tree</b>
+                            <span>The book at the current replay position, rebuilt from the event log.</span>
                         </div>
                         <div class="re-feature-card">
                             <b>Market Map</b>
                             <span>Candles, a traded-volume heatmap, and buy/sell volume bars over time.</span>
                         </div>
                         <div class="re-feature-card">
-                            <b>Data Lab</b>
-                            <span>Generate 100k–200k synthetic orders, match them in memory, and export the result.</span>
+                            <b>Session analytics</b>
+                            <span>Fill rate, latency percentiles, heap operations, process memory, and exports.</span>
                         </div>
                     </div>
                     <p>
-                        The heap internals panel shows the live arrays. The Market Map and
-                        analytics report show what the heaps produced. The Data Lab runs the
-                        same engine without per-order database writes, so you can compare a
-                        few hundred live orders with a 200,000-order batch on the same
-                        machine.
+                        The heap internals panel shows the reconstructed arrays. The Market Map
+                        and analytics report show what the matching pass produced. Upload a few
+                        hundred rows or generate 200,000 synthetic orders: the same engine,
+                        the same replay format, and the same measured report.
                     </p>
                     <div class="re-about-cta">
-                        <a class="re-btn re-btn-primary" href="/?view=live">Open the live exchange</a>
-                        <a class="re-btn" href="/?view=lab">Generate a 200k dataset</a>
+                        <a class="re-btn re-btn-primary" href="{% url 'sessions' %}">Browse sessions</a>
+                        <a class="re-btn" href="{% url 'tool' %}">Generate a 200k dataset</a>
                     </div>
                 </div>
             </section>
@@ -456,5 +455,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script type="module" src="{% static 'js/theme.js' %}"></script>
+<script type="module" src="{% static 'js/theme.js' %}?v={{ asset_version }}"></script>
 {% endblock %}

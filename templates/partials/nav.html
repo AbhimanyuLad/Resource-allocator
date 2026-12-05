@@ -1,17 +1,21 @@
-<a class="re-brand" href="/?view=live" aria-label="Resource Exchange home">
+<a class="re-brand" href="{% url 'home' %}" aria-label="Resource Exchange home">
     <div class="re-logo"><i class="bi bi-arrow-left-right"></i></div>
     <div>
         <div class="re-brand-name">Resource Exchange</div>
-        <div class="re-brand-sub">live matching-engine lab</div>
+        <div class="re-brand-sub">session-based matching lab</div>
     </div>
 </a>
 
-<nav class="re-view-nav" aria-label="Project views">
-    <a class="re-view-link" data-view-link="live" href="/?view=live">Exchange</a>
-    <a class="re-view-link" data-view-link="lab" href="/?view=lab">Data Lab</a>
+<nav class="re-view-nav" aria-label="Main views">
+    <a class="re-view-link {% if active_page == 'sessions' %}is-active{% endif %}"
+       href="{% url 'sessions' %}">Sessions</a>
+    <a class="re-view-link {% if active_page == 'tool' %}is-active{% endif %}"
+       href="{% url 'tool' %}">Order tool</a>
+    <a class="re-view-link {% if active_page == 'about' %}is-active{% endif %}"
+       href="{% url 'about' %}">The heap report</a>
 </nav>
 
-<a class="re-nav-link {% if active_page == 'about' %}is-active{% endif %}" href="/about/">About</a>
+<div class="re-nav-spacer"></div>
 
 <button id="themeToggle" class="re-icon-btn re-theme-toggle" type="button"
         data-theme-toggle aria-label="Toggle light or dark theme" title="Toggle light/dark theme">

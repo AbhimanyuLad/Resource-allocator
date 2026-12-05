@@ -1,109 +1,119 @@
+/**
+ * Field-guide content for the small "i" buttons.
+ *
+ * Every entry is plain HTML injected into one shared modal. Keeping the copy
+ * here means a template only has to declare ``data-info="key"``.
+ */
 const INFO = {
-    staging: {
-        title: "Staging and file routing",
+    "session-upload": {
+        title: "What a session is",
         html: `
-            <p>Orders are parsed in your browser with SheetJS, validated row by row,
-            sorted by timestamp, and held in a <strong>min-heap</strong>. The heap root
-            is always the next order the simulation clock should send.</p>
-            <p>If a workbook is larger than the live limit, the app does not try to replay
-            it one order at a time. It switches to the <strong>Data Lab</strong> and runs a
-            batch analysis in memory, because a per-order WebSocket + database round trip
-            becomes extremely slow at tens of thousands of orders.</p>
+            <p>A <strong>session</strong> is one order workbook. Uploading it starts a
+            one-time server job that parses the rows, matches every order against the
+            price-time heaps, and records the result.</p>
+            <ul>
+                <li><strong>Parsing</strong> validates timestamp, side, quantity, and price.</li>
+                <li><strong>Matching</strong> runs the same engine as every other session.</li>
+                <li><strong>Saving</strong> bulk-inserts orders and trades and writes a compact replay file.</li>
+            </ul>
+            <p>The browser only streams the finished replay, so a 100,000-row workbook never
+            turns into 100,000 WebSocket round trips. Processing progress is polled from the
+            session status endpoint.</p>
         `,
     },
-    clock: {
-        title: "Simulation clock",
+    "session-player": {
+        title: "The session player",
         html: `
-            <p>Simulation time starts at the first order timestamp and advances at the
-            selected multiplier. While an order is in flight, the clock is clamped to that
-            order's timestamp, so <strong>the clock never shows a time the exchange has not
-            actually processed</strong>.</p>
-            <p>At 20x the limiting factor is the acknowledgement round trip, not the clock.
-            Use 1x or 4x for a smooth visual replay; use the Data Lab for large files.</p>
+            <p>The transport bar plays the recorded timeline like a soundtrack.</p>
+            <ul>
+                <li><strong>Play / pause</strong> — Space.</li>
+                <li><strong>Stop</strong> — pause and return to the first order.</li>
+                <li><strong>Previous / next order</strong> — ← / →.</li>
+                <li><strong>Jump to start / end</strong> — Home / End.</li>
+                <li><strong>Scrub</strong> — drag the timeline, then release to seek.</li>
+                <li><strong>Speed</strong> — 0.5x to 60x simulated seconds per real second.</li>
+            </ul>
+            <p>Seeking backwards resets the browser book and replays the event log up to the
+            target. That is exact because every fill is already in the timeline; the browser
+            never has to re-match orders.</p>
         `,
     },
-    book: {
-        title: "The order book",
+    "session-book": {
+        title: "The replayed order book",
         html: `
-            <p>Each resource owns two binary heaps:</p>
+            <p>Each resource owns two binary heaps. The replay rebuilds them from the
+            recorded outcomes:</p>
             <ul>
                 <li><strong>Bids</strong> — a max-heap keyed by <code>(-price, timestamp, sequence)</code>.</li>
                 <li><strong>Asks</strong> — a min-heap keyed by <code>(price, timestamp, sequence)</code>.</li>
             </ul>
-            <p>The root is the best price. A trade occurs when the best bid price is at
-            least the best ask price. Price has priority; equal prices use timestamp, then
-            arrival sequence. Fills consume the smaller remaining quantity; any remainder
-            stays on the book.</p>
+            <p>The root is always the best price. A fill consumes the opposite root, then the
+            next one, exactly like the Python engine. The ladder aggregates resting orders by
+            price; the tree view draws the raw heap array.</p>
         `,
     },
-    market: {
+    "session-market": {
         title: "Reading the Market Map",
         html: `
-            <p>Every trade is aggregated into adaptive time buckets. There are three marks:</p>
+            <p>Every trade in the session is aggregated into adaptive time buckets.</p>
             <ul>
                 <li><strong>Candles</strong> — open, high, low and close of trade prices in each bucket.</li>
-                <li><strong>Heatmap</strong> — traded volume at each price, from low (faint) to high (bright).</li>
+                <li><strong>Heatmap</strong> — traded volume at each price, faint to bright.</li>
                 <li><strong>Volume bars</strong> — buy-initiated volume above the baseline, sell-initiated below.</li>
             </ul>
-            <p>Price and volume use separate panels that share one time axis; there is no
-            second y-axis. Use <strong>Table</strong> to read the exact bucket values.</p>
+            <p>Price and volume use separate panels sharing one time axis; there is no second
+            y-axis. The replay tab draws the map up to the current position; the analytics
+            tab draws the complete session.</p>
         `,
     },
-    telemetry: {
-        title: "Telemetry definitions",
+    "session-stats": {
+        title: "Playback stats",
         html: `
+            <p>These counters follow the <strong>replay cursor</strong>:</p>
             <ul>
-                <li><strong>RSS</strong> — resident memory of the entire Python server process.</li>
-                <li><strong>Py heap</strong> — memory tracked by <code>tracemalloc</code>.</li>
-                <li><strong>CPU</strong> — process CPU percentage; it can exceed 100% across cores.</li>
-                <li><strong>Match avg</strong> — time inside the matching engine only, excluding
-                database writes and the WebSocket round trip.</li>
-                <li><strong>Heap ops</strong> — cumulative heap pushes and pops performed by the engine.</li>
+                <li><strong>Orders</strong> — events applied so far.</li>
+                <li><strong>Trades / volume</strong> — matches reached at this point.</li>
+                <li><strong>Book</strong> — resting orders across every resource.</li>
+                <li><strong>Heap ops</strong> — pushes plus pops performed by the browser heaps.</li>
+                <li><strong>Queue</strong> — events still ahead of the cursor.</li>
             </ul>
-            <p>The <strong>report</strong> button opens a full run and process report with
-            latency percentiles, memory history, CPU time, and per-resource tables.</p>
+            <p>The <strong>Analytics</strong> tab reports the complete processed session instead,
+            including fill rate, latency percentiles, and process memory.</p>
         `,
     },
-    tape: {
-        title: "Trade tape and export",
+    "session-tape": {
+        title: "Trade tape",
         html: `
-            <p>The live tape keeps the latest 80 matches in the DOM so the page stays
-            responsive. <strong>Export</strong> downloads every trade in the run as an
-            Excel workbook, with both customer codes, both order IDs, price, quantity,
-            amount, reference, and simulated time.</p>
-            <p>The same export option is available for a Data Lab analysis.</p>
+            <p>The tape holds the latest 80 matches at the current replay position. Buy and
+            sell order ids are the order's sequence in the timeline, so they line up with
+            the heap tree and the "last order" card.</p>
+            <p>The full trade history is stored in the database and can be exported to Excel
+            from the session header or the analytics tab.</p>
         `,
     },
-    heaps: {
+    "session-heaps": {
         title: "Heap internals",
         html: `
             <p>These are the raw heap arrays, root first. Bids display their negated price
-            key (e.g. <code>-143.15</code>) because Python's <code>heapq</code> is a min-heap;
-            the most negative value wins. Asks display the price directly.</p>
+            key (for example <code>-143.15</code>) because the engine uses a min-heap for both
+            sides; the most negative bid wins. Asks display the price directly.</p>
             <p>Peek is O(1), push/pop are O(log n), and matching <em>k</em> resting orders is
             O(k log n). The tree view shows the first seven array nodes.</p>
         `,
     },
-    report: {
-        title: "Analytics report",
+    tool: {
+        title: "The order tool",
         html: `
-            <p>The report combines the <strong>run</strong> (orders, trades, fill rate,
-            per-resource activity) with the <strong>matching engine</strong> (latency
-            percentiles, heap operations) and the <strong>server process</strong> (RSS,
-            Python heap, CPU time, threads, uptime).</p>
-            <p>Live runs are sampled roughly once per second into the database. Data Lab
-            jobs sample while generating and matching, then include the series in the result.</p>
-        `,
-    },
-    lab: {
-        title: "Data Lab",
-        html: `
-            <p>The Data Lab is a separate, in-memory analysis path. It generates a real
-            <code>.xlsx</code> workbook and then matches every order with the same heap
-            engine used by the live exchange.</p>
-            <p>Large jobs are not written order-by-order to MySQL; that would dominate the
-            runtime. The result includes the Market Map, analytics, simulated events,
-            the generated workbook, and full trade/report exports.</p>
+            <p>The generator writes a real <code>.xlsx</code> with timestamped limit orders.</p>
+            <ul>
+                <li><strong>Presets</strong> fill the form with a coherent starting recipe.</li>
+                <li><strong>Seed</strong> makes the generated market reproducible.</li>
+                <li><strong>Participant mix</strong> controls market makers, retail, and institutions.</li>
+                <li><strong>Arrival model</strong> shapes when orders appear.</li>
+            </ul>
+            <p>Use <strong>Workbook only</strong> to download the file, or <strong>Generate &amp;
+            open session</strong> to process it immediately. Both paths use the same session
+            pipeline and the same heap engine.</p>
         `,
     },
     "lab-preset": {
@@ -117,18 +127,18 @@ const INFO = {
     "lab-orders": {
         title: "Order count",
         html: `
-            <p>Number of synthetic orders in the workbook. The intended large-data range
-            is <strong>1–2 lakh (100,000–200,000)</strong>. The server limit is
-            configurable; very large runs are still matched in tens of seconds because
-            they avoid per-order database writes.</p>
+            <p>Number of synthetic orders in the workbook. The intended large-data range is
+            <strong>1–2 lakh (100,000–200,000)</strong>. The server limit is configurable.
+            Large runs are matched in memory in tens of seconds because the session pipeline
+            avoids per-order database round trips.</p>
         `,
     },
     "lab-seed": {
         title: "Seed",
         html: `
-            <p>The random seed makes the generated dataset and simulated events
-            reproducible. The same parameters and seed produce the same workbook. The seed
-            is recorded in the workbook's Read Me sheet.</p>
+            <p>The random seed makes the generated dataset and simulated events reproducible.
+            The same parameters and seed produce the same workbook. The seed is recorded in
+            the workbook's Read Me sheet.</p>
         `,
     },
     "lab-start": {
@@ -148,8 +158,8 @@ const INFO = {
     "lab-resources": {
         title: "Resources",
         html: `
-            <p>Comma-separated <code>NAME:PRICE</code> pairs. Each resource gets its own
-            buy and sell heaps, its own Market Map, and its own analytics row. Example:
+            <p>Comma-separated <code>NAME:PRICE</code> pairs. Each resource gets its own buy
+            and sell heaps, its own Market Map, and its own analytics row. Example:
             <code>RICE:100, STEEL:80, COPPER:120</code>.</p>
         `,
     },
@@ -182,9 +192,8 @@ const INFO = {
     "lab-buybias": {
         title: "Buy bias",
         html: `
-            <p>Base probability that an order is a buy. Participant profiles and recent
-            price movement adjust this slightly, so the realised mix is not exactly the
-            input value.</p>
+            <p>Base probability that an order is a buy. Participant profiles and recent price
+            movement adjust this slightly, so the realised mix is not exactly the input value.</p>
         `,
     },
     "lab-aggressive": {
@@ -214,28 +223,20 @@ const INFO = {
         title: "Order sizes",
         html: `
             <p>Median and lognormal dispersion. Participant profiles scale the median:
-            market makers are smaller, institutions larger. A Pareto-like tail and
-            occasional block orders produce realistic size diversity.</p>
+            market makers are smaller, institutions larger. A Pareto-like tail and occasional
+            block orders produce realistic size diversity.</p>
         `,
     },
     "lab-mix": {
         title: "Participant mix",
         html: `
-            <p>Relative activity of the three profiles. The server normalises the three
-            values, so they do not have to add up to 100.</p>
+            <p>Relative activity of the three profiles. The server normalises the three values,
+            so they do not have to add up to 100.</p>
             <ul>
                 <li><strong>Market makers</strong> — frequent, small, two-sided, mostly passive.</li>
                 <li><strong>Retail</strong> — smaller, mixed, more round-number clustering.</li>
                 <li><strong>Institutions</strong> — larger, fewer, more aggressive.</li>
             </ul>
-        `,
-    },
-    "lab-events": {
-        title: "Simulated events",
-        html: `
-            <p>Event windows generated from the seed: liquidity bursts, volatility regimes,
-            and price jumps. They are the synthetic "news" that makes order flow cluster
-            and volatility change over the session.</p>
         `,
     },
 };

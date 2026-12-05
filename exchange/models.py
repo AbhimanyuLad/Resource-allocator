@@ -1,13 +1,33 @@
+"""Database models for the session-based exchange.
+
+A **session** is one order workbook.  The server reads the workbook once,
+matches every order against the same heap engine used everywhere in this
+project, and stores the result in three places:
+
+* ``Order`` and ``Trade`` rows for durable history and Excel exports.
+* a compact replay timeline file (``timeline.jsonl``) on disk, which the
+  browser streams and plays like a recording;
+* an analysis file (``analysis.json``) with the Market Map, KPIs, and report.
+
+The split matters.  Writing one database row per order *while* a demo is being
+watched makes the demo slow.  Bulk-processing first and storing a replay file
+makes playback instant and seekable.
+"""
+
 from decimal import Decimal
+from pathlib import Path
 
 from django.core.validators import MinValueValidator
 from django.db import models
 
 
 class Resource(models.Model):
-    """A tradable resource/commodity."""
+    """A tradable resource/commodity. Every resource gets its own order book."""
 
-    name = models.CharField(max_length=100, unique=True)
+    # Real workbooks often carry long participant identifiers (email
+    # addresses, account keys). 255 keeps the column identical to common
+    # external customer-code formats while remaining safely indexable.
+    name = models.CharField(max_length=255, unique=True)
     category = models.CharField(max_length=100, blank=True)
     description = models.TextField(blank=True)
     unit = models.CharField(max_length=30, blank=True)
@@ -21,38 +41,106 @@ class Resource(models.Model):
         return self.name
 
 
-class Run(models.Model):
-    """One simulation run, started from one uploaded Excel file."""
+class Session(models.Model):
+    """One uploaded workbook, processed once and replayed many times.
 
-    STATUS_RUNNING = "RUNNING"
-    STATUS_COMPLETED = "COMPLETED"
-    STATUS_RESET = "RESET"
+    Lifecycle::
+
+        PROCESSING -> READY
+                   -> FAILED
+
+    ``stage`` and ``progress`` exist so the session page can show what the
+    background worker is doing (reading, matching, saving).  ``summary`` holds
+    the compact KPI dictionary; the larger analysis (Market Map buckets,
+    trade sample) lives in the session directory as JSON.
+    """
+
+    STATUS_PROCESSING = "PROCESSING"
+    STATUS_READY = "READY"
     STATUS_FAILED = "FAILED"
     STATUS_CHOICES = [
-        (STATUS_RUNNING, "Running"),
-        (STATUS_COMPLETED, "Completed"),
-        (STATUS_RESET, "Reset"),
+        (STATUS_PROCESSING, "Processing"),
+        (STATUS_READY, "Ready"),
         (STATUS_FAILED, "Failed"),
     ]
 
-    file_name = models.CharField(max_length=255, blank=True)
-    total_rows = models.PositiveIntegerField(default=0)
-    processed_rows = models.PositiveIntegerField(default=0)
+    name = models.CharField(max_length=140, blank=True)
+    file_name = models.CharField(max_length=255)
+    sheet_name = models.CharField(max_length=120, blank=True)
+    source_kind = models.CharField(max_length=20, default="upload")
+
     status = models.CharField(
-        max_length=20, choices=STATUS_CHOICES, default=STATUS_RUNNING
+        max_length=20, choices=STATUS_CHOICES, default=STATUS_PROCESSING
     )
+    stage = models.CharField(max_length=20, default="queued")
+    progress = models.PositiveSmallIntegerField(default=0)
+    message = models.CharField(max_length=255, blank=True)
+
+    # Row counts and the headline facts the session list needs without
+    # loading the full analysis file.
+    total_rows = models.PositiveIntegerField(default=0)
+    order_count = models.PositiveIntegerField(default=0)
+    trade_count = models.PositiveIntegerField(default=0)
+    resource_count = models.PositiveIntegerField(default=0)
+    duration_seconds = models.FloatField(default=0)
+
+    summary = models.JSONField(default=dict, blank=True)
+    error = models.TextField(blank=True)
+    error_details = models.JSONField(default=list, blank=True)
+
     started_at = models.DateTimeField(auto_now_add=True)
+    processing_started_at = models.DateTimeField(null=True, blank=True)
     finished_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["-started_at"]
+        indexes = [
+            models.Index(
+                fields=["status", "started_at"],
+                name="exchange_session_status_idx",
+            )
+        ]
 
     def __str__(self) -> str:
-        return f"Run #{self.pk} - {self.status} ({self.processed_rows}/{self.total_rows})"
+        return f"Session #{self.pk} - {self.display_name} ({self.status})"
+
+    @property
+    def display_name(self) -> str:
+        """A friendly title, falling back to the workbook's file stem."""
+        if self.name.strip():
+            return self.name.strip()
+        stem = Path(self.file_name or "session").stem
+        return stem.replace("_", " ").replace("-", " ").strip().title() or "Session"
+
+    @property
+    def duration_label(self) -> str:
+        seconds = max(0, int(round(self.duration_seconds)))
+        if seconds >= 3600:
+            return f"{seconds // 3600}h {(seconds % 3600) // 60}m"
+        if seconds >= 60:
+            return f"{seconds // 60}m {seconds % 60}s"
+        return f"{seconds}s"
+
+    @property
+    def is_ready(self) -> bool:
+        return self.status == self.STATUS_READY
+
+    @property
+    def is_processing(self) -> bool:
+        return self.status == self.STATUS_PROCESSING
+
+    @property
+    def is_failed(self) -> bool:
+        return self.status == self.STATUS_FAILED
 
 
 class Order(models.Model):
-    """An order as it was submitted, plus its live fill state."""
+    """An order as it was submitted, plus its final fill state.
+
+    ``sequence`` is the order's 1-based position in the replay timeline.
+    Trades refer to orders by sequence in the timeline, so this field is the
+    bridge between the compact JSON file and the relational history.
+    """
 
     SIDE_BUY = "BUY"
     SIDE_SELL = "SELL"
@@ -74,10 +162,15 @@ class Order(models.Model):
         (STATUS_REJECTED, "Rejected"),
     ]
 
-    run = models.ForeignKey(
-        Run, on_delete=models.CASCADE, related_name="orders", null=True, blank=True
+    session = models.ForeignKey(
+        Session,
+        on_delete=models.CASCADE,
+        related_name="orders",
+        null=True,
+        blank=True,
     )
-    customer_code = models.CharField(max_length=50, db_index=True)
+    sequence = models.PositiveIntegerField(default=0)
+    customer_code = models.CharField(max_length=255, db_index=True)
     resource = models.ForeignKey(
         Resource, on_delete=models.PROTECT, related_name="orders"
     )
@@ -98,10 +191,20 @@ class Order(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        ordering = ["-id"]
+        ordering = ["session", "sequence"]
         indexes = [
-            models.Index(fields=["run", "status"]),
-            models.Index(fields=["resource", "side", "status"]),
+            models.Index(
+                fields=["session", "status"],
+                name="exchange_order_sess_status_idx",
+            ),
+            models.Index(
+                fields=["session", "sequence"],
+                name="exchange_order_session_seq_idx",
+            ),
+            models.Index(
+                fields=["resource", "side", "status"],
+                name="exchange_order_book_idx",
+            ),
         ]
 
     def __str__(self) -> str:
@@ -114,8 +217,12 @@ class Order(models.Model):
 class Trade(models.Model):
     """A completed match between one buy order and one sell order."""
 
-    run = models.ForeignKey(
-        Run, on_delete=models.CASCADE, related_name="trades", null=True, blank=True
+    session = models.ForeignKey(
+        Session,
+        on_delete=models.CASCADE,
+        related_name="trades",
+        null=True,
+        blank=True,
     )
     resource = models.ForeignKey(
         Resource, on_delete=models.PROTECT, related_name="trades"
@@ -135,10 +242,10 @@ class Trade(models.Model):
     transaction_amount = models.DecimalField(max_digits=16, decimal_places=2)
 
     class Meta:
-        ordering = ["-id"]
+        ordering = ["id"]
         indexes = [
-            models.Index(fields=["run"]),
-            models.Index(fields=["resource"]),
+            models.Index(fields=["session"], name="exchange_trade_session_idx"),
+            models.Index(fields=["resource"], name="exchange_trade_resource_idx"),
         ]
 
     def __str__(self) -> str:
@@ -146,10 +253,15 @@ class Trade(models.Model):
 
 
 class TelemetrySample(models.Model):
-    """A point-in-time process + matching snapshot for a live run report."""
+    """One processing snapshot per second, used by the session report.
 
-    run = models.ForeignKey(
-        Run, on_delete=models.CASCADE, related_name="samples"
+    These samples describe the *server* while it builds the session, not the
+    simulated market.  They let the report show RSS, CPU, matching latency, and
+    heap operations without keeping the whole process history in memory.
+    """
+
+    session = models.ForeignKey(
+        Session, on_delete=models.CASCADE, related_name="samples"
     )
     sampled_at = models.DateTimeField(auto_now_add=True)
 
@@ -174,7 +286,12 @@ class TelemetrySample(models.Model):
 
     class Meta:
         ordering = ["sampled_at"]
-        indexes = [models.Index(fields=["run", "sampled_at"])]
+        indexes = [
+            models.Index(
+                fields=["session", "sampled_at"],
+                name="exchange_sample_session_idx",
+            )
+        ]
 
     def __str__(self) -> str:
-        return f"Sample #{self.pk} - run {self.run_id} - {self.sampled_at:%H:%M:%S}"
+        return f"Sample #{self.pk} - session {self.session_id} - {self.sampled_at:%H:%M:%S}"

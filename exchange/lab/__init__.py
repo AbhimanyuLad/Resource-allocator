@@ -1,1 +1,1 @@
-"""Synthetic Data Lab: generation, parsing, analysis, and job management."""
+"""Workbook tooling: generation, parsing, in-memory analysis, and jobs."""

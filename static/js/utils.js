@@ -33,6 +33,28 @@ export function fmtShortTime(ms) {
     return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
+/* Session timelines use wall-clock epochs (the server treats workbook
+ * timestamps as UTC). Formatting with getUTC* keeps the displayed clock
+ * identical to the source workbook on every machine. */
+export function fmtClockUTC(ms) {
+    const value = Number(ms);
+    if (!Number.isFinite(value)) return "—";
+    const d = new Date(value);
+    return `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(
+        d.getUTCSeconds()
+    )}.${pad(d.getUTCMilliseconds(), 3)}`;
+}
+
+export function fmtShortTimeUTC(ms) {
+    const value = Number(ms);
+    if (!Number.isFinite(value)) return "—";
+    const d = new Date(value);
+    return `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(
+        d.getUTCSeconds()
+    )}`;
+}
+
+
 export function fmtMoney(value) {
     const number = Number(value);
     return Number.isFinite(number) ? moneyFormatter.format(number) : "—";

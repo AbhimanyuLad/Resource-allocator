@@ -1,0 +1,464 @@
+{% extends 'base.html' %}
+{% load static humanize %}
+
+{% block title %}{{ session.display_name }} · Resource Exchange{% endblock %}
+{% block body_class %}re-site-page re-session-page{% endblock %}
+{% block description %}Replay and analyse session #{{ session.pk }}: {{ session.file_name }}.{% endblock %}
+
+{% block content %}
+<div class="re-site">
+    <header class="re-topbar re-site-topbar">
+        {% include "partials/nav.html" %}
+    </header>
+
+    <main class="re-session-main">
+        <!-- ============================================================
+             PROCESSING / FAILURE
+             ============================================================ -->
+        <section id="sessionProcessing"
+                 class="re-session-processing {% if not session.is_processing %}is-hidden{% endif %}">
+            <div class="re-processing-card">
+                <div class="re-processing-spinner"><i class="bi bi-cpu"></i></div>
+                <span class="re-eyebrow">SESSION #{{ session.pk }} · PROCESSING</span>
+                <h1>{{ session.display_name }}</h1>
+                <p class="re-processing-file">
+                    <i class="bi bi-file-earmark-spreadsheet"></i> {{ session.file_name }}
+                </p>
+
+                <div class="re-processing-progress">
+                    <div class="re-progress">
+                        <div id="processingProgressBar" class="re-progress-bar"
+                             style="width: {{ session.progress }}%"></div>
+                    </div>
+                    <div class="re-progress-meta">
+                        <span id="processingStage">{{ session.stage|capfirst }}</span>
+                        <span id="processingProgressPct">{{ session.progress }}%</span>
+                    </div>
+                </div>
+                <p id="processingMessage" class="re-processing-message">
+                    {{ session.message|default:"Waiting for the worker…" }}
+                </p>
+                <p class="re-field-hint">
+                    The workbook is being parsed, matched, and saved in the background.
+                    This page checks the job automatically — you can leave it open.
+                </p>
+            </div>
+        </section>
+
+        <section id="sessionFailed"
+                 class="re-session-processing {% if not session.is_failed %}is-hidden{% endif %}">
+            <div class="re-processing-card re-processing-failed">
+                <div class="re-processing-spinner"><i class="bi bi-exclamation-triangle"></i></div>
+                <span class="re-eyebrow">SESSION #{{ session.pk }} · FAILED</span>
+                <h1>{{ session.display_name }}</h1>
+                <p class="re-processing-message">{{ session.error|default:session.message }}</p>
+                {% if session.error_details %}
+                    <ul class="re-processing-errors">
+                        {% for detail in session.error_details|slice:":10" %}
+                            <li>{{ detail }}</li>
+                        {% endfor %}
+                    </ul>
+                {% endif %}
+                <div class="re-processing-actions">
+                    <a class="re-btn re-btn-primary" href="{% url 'sessions' %}">
+                        <i class="bi bi-upload"></i> Try another workbook
+                    </a>
+                    <a class="re-btn" href="{% url 'tool' %}">
+                        <i class="bi bi-stars"></i> Generate orders
+                    </a>
+                </div>
+            </div>
+        </section>
+
+        <!-- ============================================================
+             READY: PLAYER
+             ============================================================ -->
+        <section id="sessionReady" class="{% if not session.is_ready %}is-hidden{% endif %}">
+            <div class="re-session-hero">
+                <div class="re-session-hero-copy">
+                    <span class="re-eyebrow">SESSION #{{ session.pk }} · {{ session.source_kind|upper }}</span>
+                    <h1>{{ session.display_name }}</h1>
+                    <p class="re-session-hero-file">
+                        <i class="bi bi-file-earmark-spreadsheet"></i> {{ session.file_name }}
+                        {% if session.sheet_name %}<span>· {{ session.sheet_name }}</span>{% endif %}
+                    </p>
+                    <div class="re-session-hero-meta">
+                        <span><i class="bi bi-list-ol"></i> {{ session.order_count|intcomma }} orders</span>
+                        <span><i class="bi bi-arrow-left-right"></i> {{ session.trade_count|intcomma }} trades</span>
+                        <span><i class="bi bi-boxes"></i> {{ session.resource_count }} resource{{ session.resource_count|pluralize }}</span>
+                        <span><i class="bi bi-clock"></i> {{ session.duration_label }} simulated</span>
+                    </div>
+                </div>
+                <div class="re-session-hero-side">
+                    <span id="sessionStatusPill" class="re-pill re-pill-ok">
+                        <span class="re-dot"></span><span id="sessionStatusText">ready</span>
+                    </span>
+                    <div class="re-session-clock">
+                        <span class="re-eyebrow">SESSION CLOCK</span>
+                        <strong id="simClock">--:--:--.---</strong>
+                    </div>
+                    <div id="sessionDownloads" class="re-session-downloads">
+                        <a class="re-icon-btn" href="{% url 'session_source' session.pk %}"
+                           title="Download the source workbook" download>
+                            <i class="bi bi-file-earmark-spreadsheet"></i>
+                        </a>
+                        <a class="re-icon-btn" href="{% url 'session_trades_export' session.pk %}"
+                           title="Export every trade">
+                            <i class="bi bi-file-earmark-excel"></i>
+                        </a>
+                        <a class="re-icon-btn" href="{% url 'session_report_xport' session.pk %}"
+                           title="Export the analytics report">
+                            <i class="bi bi-file-earmark-arrow-down"></i>
+                        </a>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ----------------------------------------------------------
+                 TRANSPORT
+                 ---------------------------------------------------------- -->
+            <section class="re-transport" aria-label="Replay controls">
+                <div class="re-transport-buttons">
+                    <button id="replayStartBtn" class="re-icon-btn re-transport-btn" type="button"
+                            title="Jump to start (Home)" disabled>
+                        <i class="bi bi-skip-start-fill"></i>
+                    </button>
+                    <button id="replayPrevBtn" class="re-icon-btn re-transport-btn" type="button"
+                            title="Previous order (←)" disabled>
+                        <i class="bi bi-caret-left-fill"></i>
+                    </button>
+                    <button id="replayPlayBtn" class="re-btn re-btn-primary re-transport-play" type="button"
+                            title="Play / pause (Space)" disabled>
+                        <i class="bi bi-play-fill"></i>
+                    </button>
+                    <button id="replayStopBtn" class="re-icon-btn re-transport-btn" type="button"
+                            title="Stop and return to the start" disabled>
+                        <i class="bi bi-stop-fill"></i>
+                    </button>
+                    <button id="replayNextBtn" class="re-icon-btn re-transport-btn" type="button"
+                            title="Next order (→)" disabled>
+                        <i class="bi bi-caret-right-fill"></i>
+                    </button>
+                    <button id="replayEndBtn" class="re-icon-btn re-transport-btn" type="button"
+                            title="Jump to end (End)" disabled>
+                        <i class="bi bi-skip-end-fill"></i>
+                    </button>
+                </div>
+
+                <div class="re-transport-position">
+                    <span id="replayPositionText">0 / 0 orders</span>
+                    <span id="replayProgressText">0%</span>
+                </div>
+
+                <div class="re-transport-scrub">
+                    <input id="replayScrubber" type="range" min="0" max="0" value="0" step="1"
+                           aria-label="Replay position" disabled>
+                    <div class="re-transport-track"><i id="replayProgressBar"></i></div>
+                </div>
+
+                <div class="re-speed-group" role="group" aria-label="Replay speed">
+                    <button class="re-speed" data-speed="0.5" type="button" disabled>0.5x</button>
+                    <button class="re-speed is-active" data-speed="1" type="button" disabled>1x</button>
+                    <button class="re-speed" data-speed="4" type="button" disabled>4x</button>
+                    <button class="re-speed" data-speed="20" type="button" disabled>20x</button>
+                    <button class="re-speed" data-speed="60" type="button" disabled>60x</button>
+                </div>
+                <button class="re-info-btn" type="button" data-info="session-player"
+                        aria-label="About the session player">i</button>
+            </section>
+
+            <div id="replayLoad" class="re-session-load">
+                <div class="re-progress"><div id="replayLoadBar" class="re-progress-bar"></div></div>
+                <span id="replayLoadText">Loading the replay timeline…</span>
+            </div>
+
+            <!-- ----------------------------------------------------------
+                 TABS
+                 ---------------------------------------------------------- -->
+            <div class="re-session-tabs" role="tablist" aria-label="Session views">
+                <button class="re-session-tab is-active" type="button" data-session-tab="replay">
+                    <i class="bi bi-play-circle"></i> Replay
+                </button>
+                <button class="re-session-tab" type="button" data-session-tab="analytics">
+                    <i class="bi bi-bar-chart-line"></i> Analytics
+                </button>
+            </div>
+
+            <!-- ==========================================================
+                 REPLAY PANE
+                 ========================================================== -->
+            <div class="re-session-pane" data-session-pane="replay">
+                <div class="re-grid re-session-grid">
+                    <!-- 1 · PLAYBACK / NOW -->
+                    <section class="re-panel re-staging" aria-labelledby="playbackTitle">
+                        <div class="re-panel-head">
+                            <span class="re-step">1</span>
+                            <h2 id="playbackTitle">Playback</h2>
+                            <button class="re-info-btn" type="button" data-info="session-player"
+                                    aria-label="About playback">i</button>
+                            <span id="replayMode" class="re-badge">paused</span>
+                        </div>
+
+                        <div class="re-section-label">
+                            <span>LAST ORDER</span>
+                            <span id="replayLastOrderBadge" class="re-count">—</span>
+                        </div>
+                        <div id="replayNow" class="re-session-now">
+                            <p class="re-empty">Press play to start the replay.</p>
+                        </div>
+
+                        <div class="re-section-label">
+                            <span>NEXT UP</span>
+                            <span id="replayQueueCount" class="re-count">0</span>
+                        </div>
+                        <ol id="replayNextUp" class="re-nextup">
+                            <li class="re-empty">Events will appear as the timeline loads.</li>
+                        </ol>
+
+                        <div class="re-progress-wrap">
+                            <div class="re-progress"><div id="replayPanelProgress" class="re-progress-bar"></div></div>
+                            <div class="re-progress-meta">
+                                <span id="replayPanelText">0 / 0 rows</span>
+                                <span id="replayPanelPct">0%</span>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- 2 · ORDER BOOK -->
+                    <section class="re-panel re-book" aria-labelledby="bookTitle">
+                        <div class="re-panel-head">
+                            <span class="re-step">2</span>
+                            <h2 id="bookTitle">Order book</h2>
+                            <button class="re-info-btn" type="button" data-info="session-book"
+                                    aria-label="About the order book">i</button>
+                            <select id="replayResourceSelect" class="re-select" aria-label="Resource">
+                                <option value="">No resource</option>
+                            </select>
+                            <div class="re-tabs" role="tablist">
+                                <button type="button" class="re-tab is-active" data-book-view="ladder">Ladder</button>
+                                <button type="button" class="re-tab" data-book-view="tree">Heap tree</button>
+                                <button type="button" class="re-tab" data-book-view="market">Market map</button>
+                            </div>
+                        </div>
+
+                        <div id="replayLadderView" class="re-book-view">
+                            <div class="re-book-head">
+                                <span>PRICE</span><span>DEPTH</span><span>QTY</span><span>ORD</span>
+                            </div>
+                            <div id="replayAskLevels" class="re-levels re-asks"></div>
+                            <div class="re-spread">
+                                <span class="re-spread-item"><em>SPREAD</em><b id="replaySpread">—</b></span>
+                                <span class="re-spread-item"><em>LAST</em><b id="replayLast">—</b></span>
+                                <span class="re-spread-item"><em>BOOK</em><b id="replayBookOrders">0</b></span>
+                            </div>
+                            <div id="replayBidLevels" class="re-levels re-bids"></div>
+                        </div>
+
+                        <div id="replayTreeView" class="re-book-view is-hidden">
+                            <div class="re-tree-grid">
+                                <div class="re-tree-col">
+                                    <div class="re-tree-title bid">BIDS · max-heap</div>
+                                    <svg id="replayBidTree" class="re-tree" role="img"
+                                         aria-label="Buy heap tree"></svg>
+                                </div>
+                                <div class="re-tree-col">
+                                    <div class="re-tree-title ask">ASKS · min-heap</div>
+                                    <svg id="replayAskTree" class="re-tree" role="img"
+                                         aria-label="Sell heap tree"></svg>
+                                </div>
+                            </div>
+                            <p class="re-hint">
+                                The first seven nodes of the heap array. The root is always the best price.
+                            </p>
+                        </div>
+
+                        <div id="replayMarketView" class="re-book-view is-hidden">
+                            <div class="re-market-toolbar">
+                                <div class="re-market-legend">
+                                    <span><i class="re-swatch up"></i>Price up</span>
+                                    <span><i class="re-swatch down"></i>Price down</span>
+                                    <span><i class="re-swatch buy"></i>Buy volume</span>
+                                    <span><i class="re-swatch sell"></i>Sell volume</span>
+                                </div>
+                                <div class="re-market-actions">
+                                    <button id="replayMarketTableToggle" class="re-tab" type="button">Table</button>
+                                    <button class="re-info-btn" type="button" data-info="session-market"
+                                            aria-label="About the Market Map">i</button>
+                                </div>
+                            </div>
+                            <div class="re-market-wrap">
+                                <canvas id="replayMarketCanvas"></canvas>
+                                <div id="replayMarketTooltip" class="re-chart-tooltip is-hidden"></div>
+                            </div>
+                            <div id="replayMarketTable" class="re-market-table is-hidden"></div>
+                            <p class="re-hint">
+                                Trades up to the current replay position. Scrub backwards and this map
+                                rebuilds from the same event log.
+                            </p>
+                        </div>
+                    </section>
+
+                    <!-- 3 · PLAYBACK STATS -->
+                    <section class="re-panel re-telemetry" aria-labelledby="statsTitle">
+                        <div class="re-panel-head">
+                            <span class="re-step">3</span>
+                            <h2 id="statsTitle">Playback stats</h2>
+                            <button class="re-info-btn" type="button" data-info="session-stats"
+                                    aria-label="About playback stats">i</button>
+                            <span class="re-badge">replay</span>
+                        </div>
+
+                        <div class="re-stats">
+                            <div class="re-stat"><span>ORDERS</span><b id="replayStatOrders">0</b></div>
+                            <div class="re-stat"><span>TRADES</span><b id="replayStatTrades">0</b></div>
+                            <div class="re-stat"><span>VOLUME</span><b id="replayStatVolume">0</b></div>
+                            <div class="re-stat"><span>BOOK</span><b id="replayStatBook">0</b></div>
+                            <div class="re-stat"><span>HEAP OPS</span><b id="replayStatHeapOps">0</b></div>
+                            <div class="re-stat"><span>QUEUE</span><b id="replayStatQueue">0</b></div>
+                            <div class="re-stat"><span>SPEED</span><b id="replayStatSpeed">1x</b></div>
+                            <div class="re-stat"><span>EVENT</span><b id="replayStatEvent">—</b></div>
+                        </div>
+
+                        <div class="re-session-facts">
+                            <div><span>SESSION ORDERS</span><strong>{{ session.order_count|intcomma }}</strong></div>
+                            <div><span>SESSION TRADES</span><strong>{{ session.trade_count|intcomma }}</strong></div>
+                            <div><span>SIMULATED SPAN</span><strong>{{ session.duration_label }}</strong></div>
+                            <div><span>SOURCE</span><strong>{{ session.source_kind|capfirst }}</strong></div>
+                        </div>
+                        <p class="re-hint">
+                            These counters follow the replay cursor. The analytics tab always shows
+                            the complete processed session.
+                        </p>
+                    </section>
+
+                    <!-- 4 · TRADE TAPE -->
+                    <section class="re-panel re-tape" aria-labelledby="tapeTitle">
+                        <div class="re-panel-head">
+                            <span class="re-step">4</span>
+                            <h2 id="tapeTitle">Trade tape</h2>
+                            <button class="re-info-btn" type="button" data-info="session-tape"
+                                    aria-label="About the trade tape">i</button>
+                            <span id="replayTradeCount" class="re-badge">0 trades</span>
+                        </div>
+                        <div class="re-tape-table">
+                            <div class="re-tape-head">
+                                <span>TIME</span><span>RESOURCE</span><span>QTY</span>
+                                <span>PRICE</span><span>BUY ↔ SELL</span><span>AMOUNT</span>
+                            </div>
+                            <div id="replayTradeRows" class="re-tape-rows"></div>
+                            <div id="replayTapeEmpty" class="re-empty">
+                                Matches appear here as the replay advances.
+                            </div>
+                        </div>
+                        <p id="replayTapeNote" class="re-hint">
+                            The tape keeps the latest 80 matches at the current position.
+                        </p>
+                    </section>
+
+                    <!-- 5 · HEAP INTERNALS -->
+                    <section class="re-panel re-heaps" aria-labelledby="heapsTitle">
+                        <div class="re-panel-head">
+                            <span class="re-step">5</span>
+                            <h2 id="heapsTitle">Heap internals</h2>
+                            <button class="re-info-btn" type="button" data-info="session-heaps"
+                                    aria-label="About heap internals">i</button>
+                            <span id="replayHeapResource" class="re-badge">—</span>
+                        </div>
+                        <div class="re-heap-arrays">
+                            <div class="re-heap-array">
+                                <div class="re-heap-label bid">BID ARRAY · max-heap</div>
+                                <code id="replayBidHeapArray">[]</code>
+                            </div>
+                            <div class="re-heap-array">
+                                <div class="re-heap-label ask">ASK ARRAY · min-heap</div>
+                                <code id="replayAskHeapArray">[]</code>
+                            </div>
+                        </div>
+                        <div class="re-complexity">
+                            <span><b>peek</b> O(1)</span>
+                            <span><b>push</b> O(log n)</span>
+                            <span><b>pop</b> O(log n)</span>
+                            <span><b>match</b> O(k log n)</span>
+                            <span><b>space</b> O(n)</span>
+                        </div>
+                    </section>
+                </div>
+            </div>
+
+            <!-- ==========================================================
+                 ANALYTICS PANE
+                 ========================================================== -->
+            <div class="re-session-pane is-hidden" data-session-pane="analytics">
+                <div class="re-analytics">
+                    <section class="re-analytics-head">
+                        <div>
+                            <span class="re-eyebrow">COMPLETE SESSION · PROCESSED ONCE</span>
+                            <h2>Analytics</h2>
+                            <p>
+                                These numbers describe the whole run, independent of the replay
+                                position. The Market Map aggregates every trade in the session.
+                            </p>
+                        </div>
+                        <div class="re-analytics-downloads">
+                            <a class="re-btn" href="{% url 'session_trades_export' session.pk %}">
+                                <i class="bi bi-file-earmark-excel"></i> Export trades
+                            </a>
+                            <a class="re-btn" href="{% url 'session_report_xport' session.pk %}">
+                                <i class="bi bi-file-earmark-arrow-down"></i> Export report
+                            </a>
+                        </div>
+                    </section>
+
+                    <div id="sessionKpis" class="re-kpi-row"></div>
+
+                    <section class="re-panel re-analytics-market">
+                        <div class="re-panel-head">
+                            <span class="re-step">1</span>
+                            <h2>Market map</h2>
+                            <select id="analyticsMarketResource" class="re-select" aria-label="Analytics resource">
+                                <option value="">No resource</option>
+                            </select>
+                            <button class="re-info-btn" type="button" data-info="session-market"
+                                    aria-label="About the Market Map">i</button>
+                            <button id="analyticsMarketTableToggle" class="re-tab" type="button">Table</button>
+                        </div>
+                        <div class="re-market-legend">
+                            <span><i class="re-swatch up"></i>Price up</span>
+                            <span><i class="re-swatch down"></i>Price down</span>
+                            <span><i class="re-swatch buy"></i>Buy volume</span>
+                            <span><i class="re-swatch sell"></i>Sell volume</span>
+                            <span class="re-heat-legend"><em>Volume</em><i class="re-heat-ramp"></i><em>low → high</em></span>
+                        </div>
+                        <div class="re-market-wrap re-analytics-market-wrap">
+                            <canvas id="analyticsMarketCanvas"></canvas>
+                            <div id="analyticsMarketTooltip" class="re-chart-tooltip is-hidden"></div>
+                        </div>
+                        <div id="analyticsMarketTable" class="re-market-table is-hidden"></div>
+                    </section>
+
+                    <section id="sessionReport" class="re-panel re-analytics-report">
+                        <div class="re-empty">
+                            Loading the analytics report…
+                        </div>
+                    </section>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <footer class="re-site-footer">
+        <span>Resource Exchange · session #{{ session.pk }}</span>
+        <span>Replay controls are local; analytics come from the processed session.</span>
+    </footer>
+</div>
+
+{% include "partials/toast.html" %}
+{% include "partials/info_modal.html" %}
+
+{{ config|json_script:"re-session-config" }}
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+<script type="module" src="{% static 'js/session.js' %}?v={{ asset_version }}"></script>
+{% endblock %}

@@ -1,16 +1,22 @@
-import { themeTokens, onThemeChange } from "./theme.js";
-import { fmtInt, fmtMoney, fmtShortTime, hexToRgba } from "./utils.js";
+import { themeTokens, onThemeChange } from "./theme.js?v=20261205-2";
+import {
+    fmtInt,
+    fmtMoney,
+    fmtShortTime,
+    fmtShortTimeUTC,
+    hexToRgba,
+} from "./utils.js?v=20261205-2";
 
 function clamp(value, low, high) {
     return Math.max(low, Math.min(high, value));
 }
 
 /**
- * Incremental aggregation for the live exchange.
+ * Incremental aggregation for replay and analytics.
  *
  * Every fill becomes a bucket update. The chart only ever draws the aggregated
- * ~120-bucket view, never every trade, so it scales from hundreds to many
- * thousands of live trades.
+ * ~120-bucket view, never every trade, so it scales from hundreds to hundreds
+ * of thousands of replayed trades.
  */
 export class LiveMarketData {
     constructor({ startMs, bucketMs, bucketCount = 120, priceBins = 28 }) {
@@ -79,14 +85,17 @@ export class LiveMarketData {
         const data = this.resources.get(resource);
         if (!data || data.buckets.size === 0) return null;
 
-        const prices = [];
+        // Do not use Math.min(...prices): a large session can have enough
+        // distinct price levels to exceed the JavaScript argument limit.
+        let priceMin = Infinity;
+        let priceMax = -Infinity;
         data.buckets.forEach((bucket) => {
-            bucket.levels.forEach((_, price) => prices.push(price));
+            bucket.levels.forEach((_, price) => {
+                if (price < priceMin) priceMin = price;
+                if (price > priceMax) priceMax = price;
+            });
         });
-        if (!prices.length) return null;
-
-        let priceMin = Math.min(...prices);
-        let priceMax = Math.max(...prices);
+        if (!Number.isFinite(priceMin)) return null;
         if (priceMax <= priceMin) priceMax = priceMin + 0.01;
         const priceStep = (priceMax - priceMin) / this.priceBins;
 
@@ -153,7 +162,7 @@ function drawEmpty(canvas, message) {
     return null;
 }
 
-function drawMarketCanvas(canvas, market, emptyText) {
+function drawMarketCanvas(canvas, market, emptyText, formatTime = fmtShortTime) {
     if (!market || !market.buckets?.length) {
         return drawEmpty(canvas, emptyText || "No trades in this run yet.");
     }
@@ -188,8 +197,12 @@ function drawMarketCanvas(canvas, market, emptyText) {
     if (!Number.isFinite(priceMin) || !Number.isFinite(priceMax) || priceMax <= priceMin) {
         const closes = buckets.filter((b) => b.close !== null).map((b) => b.close);
         if (!closes.length) return drawEmpty(canvas, emptyText || "No trades in this run yet.");
-        priceMin = Math.min(...closes);
-        priceMax = Math.max(...closes);
+        priceMin = Infinity;
+        priceMax = -Infinity;
+        for (const close of closes) {
+            if (close < priceMin) priceMin = close;
+            if (close > priceMax) priceMax = close;
+        }
         if (priceMax <= priceMin) priceMax = priceMin + 0.01;
     }
     const padding = (priceMax - priceMin) * 0.06;
@@ -265,7 +278,7 @@ function drawMarketCanvas(canvas, market, emptyText) {
         ctx.stroke();
         const ms = market.start_ms + index * market.bucket_ms;
         ctx.fillStyle = tokens.muted;
-        ctx.fillText(fmtShortTime(ms), x, margin.top + plotHeight + 5);
+        ctx.fillText(formatTime(ms), x, margin.top + plotHeight + 5);
     }
 
     // Candles ------------------------------------------------------------
@@ -352,10 +365,10 @@ function drawMarketCanvas(canvas, market, emptyText) {
     return geometry;
 }
 
-function tooltipHtml(market, index, priceValue, priceBin, tokens) {
+function tooltipHtml(market, index, priceValue, priceBin, tokens, formatTime) {
     const bucket = market.buckets[index];
     if (!bucket) return "";
-    const time = fmtShortTime(market.start_ms + index * market.bucket_ms);
+    const time = formatTime(market.start_ms + index * market.bucket_ms);
     const rows = [];
     rows.push(`<div class="re-tooltip-title">${time}</div>`);
     if (bucket.close === null) {
@@ -384,9 +397,15 @@ function tooltipHtml(market, index, priceValue, priceBin, tokens) {
     return rows.join("");
 }
 
-export function mountMarketChart({ canvas, tooltip, emptyText = "No trades yet." }) {
+export function mountMarketChart({
+    canvas,
+    tooltip,
+    emptyText = "No trades yet.",
+    timeMode = "local",
+}) {
     if (!canvas) return null;
     const wrap = canvas.parentElement;
+    const formatTime = timeMode === "utc" ? fmtShortTimeUTC : fmtShortTime;
     let currentMarket = null;
     let geometry = null;
 
@@ -401,7 +420,7 @@ export function mountMarketChart({ canvas, tooltip, emptyText = "No trades yet."
 
     function draw(market) {
         currentMarket = market;
-        geometry = drawMarketCanvas(canvas, market, emptyText);
+        geometry = drawMarketCanvas(canvas, market, emptyText, formatTime);
         hideHover();
     }
 
@@ -448,7 +467,8 @@ export function mountMarketChart({ canvas, tooltip, emptyText = "No trades yet."
             index,
             null,
             priceBin,
-            themeTokens()
+            themeTokens(),
+            formatTime
         );
         tooltip.classList.remove("is-hidden");
         const tooltipWidth = 190;
@@ -476,7 +496,7 @@ export function mountMarketChart({ canvas, tooltip, emptyText = "No trades yet."
         clear() {
             currentMarket = null;
             geometry = null;
-            drawMarketCanvas(canvas, null, emptyText);
+            drawMarketCanvas(canvas, null, emptyText, formatTime);
             hideHover();
         },
         redraw() {
@@ -488,8 +508,9 @@ export function mountMarketChart({ canvas, tooltip, emptyText = "No trades yet."
     };
 }
 
-export function renderMarketTable(container, market) {
+export function renderMarketTable(container, market, { timeMode = "local" } = {}) {
     if (!container) return;
+    const formatTime = timeMode === "utc" ? fmtShortTimeUTC : fmtShortTime;
     if (!market || !market.buckets?.length) {
         container.textContent = "No trades yet.";
         return;
@@ -515,7 +536,7 @@ export function renderMarketTable(container, market) {
         const tr = document.createElement("tr");
         const ms = market.start_ms + bucket.i * market.bucket_ms;
         [
-            fmtShortTime(ms),
+            formatTime(ms),
             fmtMoney(bucket.open),
             fmtMoney(bucket.high),
             fmtMoney(bucket.low),

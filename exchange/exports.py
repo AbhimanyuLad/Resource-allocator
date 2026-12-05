@@ -1,11 +1,13 @@
-"""Excel exports for live runs and Data Lab jobs."""
+"""Excel exports for sessions.
+
+All exports stream through openpyxl's write-only workbook, so a session with
+100,000+ trades does not have to fit in memory as a list of cells.
+"""
 
 from __future__ import annotations
 
 from io import BytesIO
-from pathlib import Path
 
-import xlsxwriter
 from django.db.models import Sum
 from django.http import FileResponse
 from django.utils import timezone
@@ -13,11 +15,9 @@ from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
 from openpyxl.styles import Font, PatternFill
 
-from .models import Run, Trade
+from .models import Session, Trade
 
-XLSX_TYPE = (
-    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-)
+XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 HEADER_FILL = PatternFill("solid", fgColor="111A25")
 HEADER_FONT = Font(bold=True, color="E7EEF7")
@@ -63,10 +63,10 @@ def _response(workbook: Workbook, filename: str) -> FileResponse:
     return response
 
 
-def live_trade_rows(run_id: int):
-    """Yield serialisable trade rows for a live run, avoiding N+1 queries."""
+def session_trade_rows(session_id: int):
+    """Yield serialisable trade rows without N+1 queries."""
     queryset = (
-        Trade.objects.filter(run_id=run_id)
+        Trade.objects.filter(session_id=session_id)
         .select_related("resource", "buy_order", "sell_order")
         .order_by("id")
     )
@@ -121,125 +121,38 @@ def _summary_rows(ws, title: str, summary: dict, extra: dict | None = None) -> N
             ws.append([key, value])
 
 
-def write_live_trades_response(run: Run) -> FileResponse:
+def write_session_trades_response(session: Session) -> FileResponse:
     workbook = Workbook(write_only=True)
     summary_ws = workbook.create_sheet("Summary")
     trades_ws = workbook.create_sheet("Trades")
 
-    trade_count = Trade.objects.filter(run=run).count()
+    trade_count = Trade.objects.filter(session=session).count()
     trade_volume = (
-        Trade.objects.filter(run=run).aggregate(total=Sum("quantity"))["total"] or 0
+        Trade.objects.filter(session=session).aggregate(total=Sum("quantity"))[
+            "total"
+        ]
+        or 0
     )
     _summary_rows(
         summary_ws,
-        f"Resource Exchange — Run #{run.pk}",
+        f"Resource Exchange — Session #{session.pk}",
         {
-            "file": run.file_name,
-            "status": run.status,
-            "total_rows": run.total_rows,
-            "processed_rows": run.processed_rows,
+            "name": session.display_name,
+            "file": session.file_name,
+            "status": session.status,
+            "orders": session.order_count,
             "trades": trade_count,
             "volume": trade_volume,
+            "simulated_duration_seconds": session.duration_seconds,
             "exported_at": timezone.now().isoformat(),
         },
     )
     _header_row(trades_ws, TRADE_HEADERS)
-    for trade in live_trade_rows(run.pk):
+    for trade in session_trade_rows(session.pk):
         _append_trade(trades_ws, trade)
 
-    filename = _safe_filename(f"resource-exchange-run-{run.pk}-trades.xlsx")
+    filename = _safe_filename(f"resource-exchange-session-{session.pk}-trades.xlsx")
     return _response(workbook, filename)
-
-
-def _write_lab_workbook(workbook, trades: list[dict], summary: dict) -> None:
-    summary_ws = workbook.add_worksheet("Summary")
-    trades_ws = workbook.add_worksheet("Trades")
-    header_format = workbook.add_format(
-        {"bold": True, "bg_color": "#111A25", "font_color": "#E7EEF7"}
-    )
-    title_format = workbook.add_format({"bold": True, "font_size": 14})
-
-    summary_ws.set_column(0, 0, 24)
-    summary_ws.set_column(1, 1, 50)
-    summary_ws.write(0, 0, "Resource Exchange — Data Lab trades", title_format)
-    row = 2
-    for key, value in summary.items():
-        if isinstance(value, dict):
-            for child_key, child_value in value.items():
-                summary_ws.write_string(row, 0, f"{key}.{child_key}")
-                summary_ws.write(row, 1, child_value)
-                row += 1
-        else:
-            summary_ws.write_string(row, 0, str(key))
-            summary_ws.write(row, 1, value)
-            row += 1
-
-    trades_ws.set_column(0, 0, 10)
-    trades_ws.set_column(1, 1, 24)
-    trades_ws.set_column(2, 2, 12)
-    trades_ws.set_column(3, 4, 14)
-    trades_ws.set_column(5, 6, 14)
-    trades_ws.set_column(7, 9, 12)
-    trades_ws.set_column(10, 10, 38)
-    trades_ws.set_column(11, 11, 14)
-    trades_ws.write_row(0, 0, TRADE_HEADERS, header_format)
-    for index, trade in enumerate(trades, start=1):
-        trades_ws.write_number(
-            index, 0, int(trade.get("trade_id") or trade.get("id") or index)
-        )
-        trades_ws.write_string(index, 1, str(trade.get("simulated_at") or ""))
-        trades_ws.write_string(index, 2, str(trade.get("resource") or ""))
-        trades_ws.write_number(index, 3, int(trade.get("buy_order_id") or 0))
-        trades_ws.write_string(index, 4, str(trade.get("buy_customer") or ""))
-        trades_ws.write_number(index, 5, int(trade.get("sell_order_id") or 0))
-        trades_ws.write_string(index, 6, str(trade.get("sell_customer") or ""))
-        trades_ws.write_number(index, 7, int(trade.get("quantity") or 0))
-        trades_ws.write_number(index, 8, float(trade.get("price") or 0))
-        trades_ws.write_number(index, 9, float(trade.get("amount") or 0))
-        trades_ws.write_string(index, 10, str(trade.get("reference") or ""))
-        trades_ws.write_string(index, 11, str(trade.get("status") or "COMPLETED"))
-
-
-def write_lab_trades_response(
-    trades: list[dict], summary: dict, filename_prefix: str = "resource-exchange-lab"
-) -> FileResponse:
-    """Build a Data Lab trade export in memory (used by tests / small jobs)."""
-    buffer = BytesIO()
-    workbook = xlsxwriter.Workbook(buffer)
-    try:
-        _write_lab_workbook(workbook, trades, summary)
-    finally:
-        workbook.close()
-    buffer.seek(0)
-
-    filename = _safe_filename(f"{filename_prefix}-trades.xlsx")
-    return _response_from_buffer(buffer, filename)
-
-
-def write_lab_trades_file(
-    trades: list[dict], summary: dict, path: str | Path
-) -> Path:
-    """Write a large Data Lab trade export to a job temp file.
-
-    ``constant_memory=True`` keeps XlsxWriter's memory bounded while the
-    export streams to disk. The job directory is removed when the job is
-    evicted, so the file has a natural lifetime.
-    """
-    output = Path(path)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    workbook = xlsxwriter.Workbook(str(output), {"constant_memory": True})
-    try:
-        _write_lab_workbook(workbook, trades, summary)
-    finally:
-        workbook.close()
-    return output
-
-
-def _response_from_buffer(buffer: BytesIO, filename: str) -> FileResponse:
-    buffer.seek(0)
-    response = FileResponse(buffer, content_type=XLSX_TYPE, as_attachment=True)
-    response["Content-Disposition"] = f'attachment; filename="{filename}"'
-    return response
 
 
 def write_report_response(report: dict) -> FileResponse:
@@ -255,7 +168,7 @@ def write_report_response(report: dict) -> FileResponse:
         summary_ws,
         report.get("title", "Resource Exchange report"),
         report.get("summary", {}),
-        report.get("run") or None,
+        report.get("source") or None,
     )
     _summary_rows(matching_ws, "Matching", report.get("matching", {}))
     _summary_rows(process_ws, "Process", report.get("process", {}))
@@ -335,5 +248,7 @@ def write_report_response(report: dict) -> FileResponse:
             ]
         )
 
-    filename = _safe_filename("resource-exchange-report.xlsx")
+    filename = _safe_filename(
+        f"resource-exchange-session-{report.get('session_id') or 'report'}-report.xlsx"
+    )
     return _response(workbook, filename)

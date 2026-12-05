@@ -1,0 +1,255 @@
+{% extends 'base.html' %}
+{% load static humanize %}
+
+{% block title %}Resource Exchange · Replay a market like a soundtrack{% endblock %}
+{% block body_class %}re-site-page{% endblock %}
+
+{% block content %}
+<div class="re-site">
+    <header class="re-topbar re-site-topbar">
+        {% include "partials/nav.html" %}
+    </header>
+
+    <main class="re-home">
+        <!-- ============================================================
+             HERO
+             ============================================================ -->
+        <section class="re-home-hero">
+            <div class="re-home-hero-copy">
+                <span class="re-eyebrow">DATA STRUCTURES · MATCHING ENGINE · REPLAY</span>
+                <h1>Replay a market<br><span>like a soundtrack.</span></h1>
+                <p class="re-home-lede">
+                    Upload one order workbook. The exchange matches every order against
+                    price-time heaps, records the whole run, and hands the browser a
+                    replay you can pause, scrub backwards, fast-forward, and play again.
+                </p>
+                <div class="re-home-actions">
+                    <a class="re-btn re-btn-primary" href="{% url 'sessions' %}">
+                        <i class="bi bi-collection-play"></i> Browse sessions
+                    </a>
+                    <a class="re-btn" href="{% url 'tool' %}">
+                        <i class="bi bi-stars"></i> Generate orders
+                    </a>
+                </div>
+
+                <div class="re-home-stats">
+                    <div class="re-home-stat">
+                        <strong>{{ session_count|intcomma }}</strong>
+                        <span>ready sessions</span>
+                    </div>
+                    <div class="re-home-stat">
+                        <strong>{{ order_total|intcomma }}</strong>
+                        <span>orders matched</span>
+                    </div>
+                    <div class="re-home-stat">
+                        <strong>{{ trade_total|intcomma }}</strong>
+                        <span>trades recorded</span>
+                    </div>
+                </div>
+            </div>
+
+            <aside class="re-home-visual" aria-hidden="true">
+                <div class="re-home-card">
+                    <div class="re-home-card-head">
+                        <span><i class="bi bi-graph-up-arrow"></i> RICE</span>
+                        <span class="re-pill re-pill-ok"><span class="re-dot"></span>replay</span>
+                    </div>
+                    <div class="re-home-asks">
+                        <div><span>101.40</span><i style="width: 46%"></i><em>64</em></div>
+                        <div><span>101.30</span><i style="width: 66%"></i><em>92</em></div>
+                        <div><span>101.20</span><i style="width: 38%"></i><em>51</em></div>
+                    </div>
+                    <div class="re-home-mid">
+                        <span>LAST</span>
+                        <strong>101.25</strong>
+                        <span>SPREAD 0.10</span>
+                    </div>
+                    <div class="re-home-bids">
+                        <div><span>101.10</span><i style="width: 72%"></i><em>108</em></div>
+                        <div><span>101.00</span><i style="width: 54%"></i><em>79</em></div>
+                        <div><span>100.90</span><i style="width: 34%"></i><em>48</em></div>
+                    </div>
+                    <div class="re-home-card-foot">
+                        <div class="re-home-transport">
+                            <span><i class="bi bi-skip-start-fill"></i></span>
+                            <span><i class="bi bi-play-fill"></i></span>
+                            <span><i class="bi bi-skip-end-fill"></i></span>
+                        </div>
+                        <div class="re-home-scrub"><i></i></div>
+                        <span class="re-home-clock">09:15:32.450</span>
+                    </div>
+                </div>
+                <div class="re-home-float re-home-float-a">
+                    <i class="bi bi-diagram-3"></i>
+                    <div><strong>two heaps</strong><span>price-time priority</span></div>
+                </div>
+                <div class="re-home-float re-home-float-b">
+                    <i class="bi bi-lightning-charge"></i>
+                    <div><strong>processed once</strong><span>replayed forever</span></div>
+                </div>
+            </aside>
+        </section>
+
+        <!-- ============================================================
+             HOW IT WORKS
+             ============================================================ -->
+        <section class="re-home-section">
+            <div class="re-home-section-head">
+                <span class="re-eyebrow">THE SESSION MODEL</span>
+                <h2>Upload once. Match once. Play it back.</h2>
+                <p>
+                    A session is one workbook run. Processing and playback are deliberately
+                    separate: the slow part happens once on the server, and every seek is
+                    instant because the browser already has the recording.
+                </p>
+            </div>
+            <div class="re-home-flow">
+                <article class="re-home-step">
+                    <span class="re-home-step-number">01</span>
+                    <div class="re-home-step-icon"><i class="bi bi-file-earmark-spreadsheet"></i></div>
+                    <h3>Upload a workbook</h3>
+                    <p>
+                        Drop an <code>.xlsx</code> with timestamp, customer, resource, side,
+                        quantity, and price. The server validates every row.
+                    </p>
+                </article>
+                <article class="re-home-step">
+                    <span class="re-home-step-number">02</span>
+                    <div class="re-home-step-icon"><i class="bi bi-cpu"></i></div>
+                    <h3>Bulk-match the run</h3>
+                    <p>
+                        The same per-resource max-heap / min-heap engine matches the whole
+                        file in memory, then bulk-saves orders, trades, and a replay file.
+                    </p>
+                </article>
+                <article class="re-home-step">
+                    <span class="re-home-step-number">03</span>
+                    <div class="re-home-step-icon"><i class="bi bi-play-circle"></i></div>
+                    <h3>Play the session</h3>
+                    <p>
+                        The session page streams the timeline. Pause, step, rewind, scrub,
+                        jump to the end, or replay — the order book follows each event.
+                    </p>
+                </article>
+            </div>
+        </section>
+
+        <!-- ============================================================
+             FEATURES
+             ============================================================ -->
+        <section class="re-home-section">
+            <div class="re-home-section-head">
+                <span class="re-eyebrow">WHAT YOU CAN DO</span>
+                <h2>A transport bar over a real order book.</h2>
+            </div>
+            <div class="re-home-features">
+                <article class="re-home-feature">
+                    <i class="bi bi-play-btn"></i>
+                    <h3>Player controls</h3>
+                    <p>
+                        Play, pause, previous order, next order, jump to start or end, scrub
+                        the timeline, and change speed from 0.5x to 60x.
+                    </p>
+                </article>
+                <article class="re-home-feature">
+                    <i class="bi bi-diagram-3"></i>
+                    <h3>Heap-native visuals</h3>
+                    <p>
+                        The replay rebuilds the same buy max-heap and sell min-heap in the
+                        browser. Inspect the ladder, the tree, and the raw heap arrays.
+                    </p>
+                </article>
+                <article class="re-home-feature">
+                    <i class="bi bi-bar-chart-line"></i>
+                    <h3>Analytics that stay ready</h3>
+                    <p>
+                        The Market Map, fill rate, latency percentiles, and process report
+                        describe the whole session, not just the playback position.
+                    </p>
+                </article>
+                <article class="re-home-feature">
+                    <i class="bi bi-file-earmark-arrow-down"></i>
+                    <h3>Everything is exportable</h3>
+                    <p>
+                        Download the source workbook, every trade, and the analytics report
+                        as Excel files after the session is processed.
+                    </p>
+                </article>
+            </div>
+        </section>
+
+        <!-- ============================================================
+             RECENT SESSIONS
+             ============================================================ -->
+        <section class="re-home-section re-home-recent">
+            <div class="re-home-section-head re-home-section-head-row">
+                <div>
+                    <span class="re-eyebrow">RECENT SESSIONS</span>
+                    <h2>Pick up where you left off.</h2>
+                </div>
+                <a class="re-btn" href="{% url 'sessions' %}">All sessions <i class="bi bi-arrow-right"></i></a>
+            </div>
+
+            {% if recent_sessions %}
+                <div class="re-home-recent-list">
+                    {% for session in recent_sessions %}
+                        <a class="re-home-recent-card" href="{% url 'session_detail' session.pk %}">
+                            <span class="re-home-recent-icon"><i class="bi bi-file-earmark-spreadsheet"></i></span>
+                            <span class="re-home-recent-main">
+                                <strong>{{ session.display_name }}</strong>
+                                <span>{{ session.file_name }} · {{ session.resource_count }} resource{{ session.resource_count|pluralize }}</span>
+                            </span>
+                            <span class="re-home-recent-stats">
+                                <span>{{ session.order_count|intcomma }} orders</span>
+                                <span>{{ session.trade_count|intcomma }} trades</span>
+                            </span>
+                            <i class="bi bi-arrow-up-right"></i>
+                        </a>
+                    {% endfor %}
+                </div>
+            {% else %}
+                <div class="re-home-empty">
+                    <i class="bi bi-collection-play"></i>
+                    <div>
+                        <h3>No sessions yet.</h3>
+                        <p>Create one from a workbook, or generate a synthetic market in the tool.</p>
+                    </div>
+                    <a class="re-btn re-btn-primary" href="{% url 'sessions' %}">Create the first session</a>
+                </div>
+            {% endif %}
+        </section>
+
+        <!-- ============================================================
+             DSA CALLOUT
+             ============================================================ -->
+        <section class="re-home-dsa">
+            <div>
+                <span class="re-eyebrow">THE DATA-STRUCTURE STORY</span>
+                <h2>Peek is O(1). Push and pop are O(log n). Matching k resting orders is O(k log n).</h2>
+                <p>
+                    Every resource owns two binary heaps. Bids are a max-heap keyed by
+                    <code>(-price, timestamp, sequence)</code>; asks are a min-heap keyed by
+                    <code>(price, timestamp, sequence)</code>. The root is always the best
+                    price, so the matching loop only ever looks at the top of the opposite heap.
+                </p>
+                <a class="re-btn" href="{% url 'about' %}">Read the full heap report <i class="bi bi-arrow-right"></i></a>
+            </div>
+            <div class="re-home-complexity">
+                <div><span>peek</span><strong>O(1)</strong></div>
+                <div><span>push / pop</span><strong>O(log n)</strong></div>
+                <div><span>match k</span><strong>O(k log n)</strong></div>
+                <div><span>space</span><strong>O(n)</strong></div>
+            </div>
+        </section>
+    </main>
+
+    <footer class="re-site-footer">
+        <span>Resource Exchange · an MCA data-structures mini project</span>
+        <span>Built with Django, heaps, and a replay timeline.</span>
+    </footer>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script type="module" src="{% static 'js/theme.js' %}?v={{ asset_version }}"></script>
+{% endblock %}

@@ -1,7 +1,8 @@
 """
 ASGI config for the Resource Exchange project.
 
-HTTP requests are handled by Django; /ws/exchange/ is handled by Channels.
+HTTP handles pages, the timeline stream, and exports. The small WebSocket
+channel at ``/ws/sessions/<id>/`` pushes processing progress updates.
 """
 
 import os

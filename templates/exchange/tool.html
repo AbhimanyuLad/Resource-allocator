@@ -1,0 +1,265 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}Order tool · Resource Exchange{% endblock %}
+{% block body_class %}re-site-page{% endblock %}
+{% block description %}Generate a synthetic order workbook and turn it into a replayable session.{% endblock %}
+
+{% block content %}
+<div class="re-site">
+    <header class="re-topbar re-site-topbar">
+        {% include "partials/nav.html" %}
+    </header>
+
+    <main class="re-page">
+        <section class="re-page-head">
+            <div>
+                <span class="re-eyebrow">ORDER TOOL · SYNTHETIC MARKET GENERATOR</span>
+                <h1>Generate a market. Then play it back.</h1>
+                <p>
+                    Build a realistic order workbook with participant profiles, bursty arrivals,
+                    volatility regimes, and price shocks. Download the <code>.xlsx</code>, or hand
+                    it straight to the session processor and open the replay.
+                </p>
+            </div>
+            <div class="re-page-head-actions">
+                <a class="re-btn" href="{% url 'sessions' %}">
+                    <i class="bi bi-collection-play"></i> Session library
+                </a>
+                <a class="re-info-btn" href="#" data-info="tool" aria-label="About the order tool">i</a>
+            </div>
+        </section>
+
+        <div class="re-tool-layout">
+            <!-- ============================================================
+                 FORM
+                 ============================================================ -->
+            <aside class="re-panel re-tool-form-panel">
+                <div class="re-panel-head">
+                    <span class="re-step">A</span>
+                    <h2>Dataset recipe</h2>
+                    <span id="toolOrderEstimate" class="re-badge">—</span>
+                </div>
+
+                <label class="re-field re-field-wide">
+                    <span>Preset
+                        <button class="re-info-btn" type="button" data-info="lab-preset" aria-label="About presets">i</button>
+                    </span>
+                    <select id="toolPreset"></select>
+                </label>
+                <p id="toolPresetDescription" class="re-field-hint"></p>
+
+                <div class="re-tool-field-grid">
+                    <label class="re-field">
+                        <span>Orders
+                            <button class="re-info-btn" type="button" data-info="lab-orders" aria-label="About order count">i</button>
+                        </span>
+                        <input id="toolOrders" type="number" min="1" value="150000" step="1000">
+                    </label>
+                    <label class="re-field">
+                        <span>Seed
+                            <button class="re-info-btn" type="button" data-info="lab-seed" aria-label="About the seed">i</button>
+                        </span>
+                        <input id="toolSeed" type="number" min="0" value="7">
+                    </label>
+                    <label class="re-field re-field-wide">
+                        <span>Start
+                            <button class="re-info-btn" type="button" data-info="lab-start" aria-label="About the start time">i</button>
+                        </span>
+                        <input id="toolStart" type="datetime-local">
+                    </label>
+                    <label class="re-field">
+                        <span>Duration
+                            <button class="re-info-btn" type="button" data-info="lab-duration" aria-label="About the duration">i</button>
+                        </span>
+                        <input id="toolDurationValue" type="number" min="1" value="5">
+                    </label>
+                    <label class="re-field">
+                        <span>Unit</span>
+                        <select id="toolDurationUnit">
+                            <option value="minutes" selected>minutes</option>
+                            <option value="seconds">seconds</option>
+                        </select>
+                    </label>
+                    <label class="re-field re-field-wide">
+                        <span>Resources
+                            <button class="re-info-btn" type="button" data-info="lab-resources" aria-label="About resources">i</button>
+                        </span>
+                        <input id="toolResources" type="text" value="RICE:100, STEEL:80, COPPER:120">
+                    </label>
+                    <label class="re-field">
+                        <span>Volatility · bps/min
+                            <button class="re-info-btn" type="button" data-info="lab-volatility" aria-label="About volatility">i</button>
+                        </span>
+                        <input id="toolVolatility" type="number" min="0" step="0.5" value="6">
+                    </label>
+                    <label class="re-field">
+                        <span>Tick size
+                            <button class="re-info-btn" type="button" data-info="lab-tick" aria-label="About tick size">i</button>
+                        </span>
+                        <input id="toolTick" type="number" min="0.0001" step="0.01" value="0.05">
+                    </label>
+                    <label class="re-field">
+                        <span>Arrival model
+                            <button class="re-info-btn" type="button" data-info="lab-arrival" aria-label="About arrivals">i</button>
+                        </span>
+                        <select id="toolArrival">
+                            <option value="poisson">Poisson</option>
+                            <option value="uniform">Uniform</option>
+                            <option value="u_shape">U-shaped session</option>
+                            <option value="bursty" selected>Bursty</option>
+                        </select>
+                    </label>
+                    <label class="re-field">
+                        <span>Buy bias · %
+                            <button class="re-info-btn" type="button" data-info="lab-buybias" aria-label="About buy bias">i</button>
+                        </span>
+                        <input id="toolBuyBias" type="number" min="0" max="100" step="1" value="50">
+                    </label>
+                    <label class="re-field">
+                        <span>Aggressive · %
+                            <button class="re-info-btn" type="button" data-info="lab-aggressive" aria-label="About aggressive orders">i</button>
+                        </span>
+                        <input id="toolAggressive" type="number" min="0" max="100" step="1" value="35">
+                    </label>
+                    <label class="re-field">
+                        <span>Round-number bias · %
+                            <button class="re-info-btn" type="button" data-info="lab-round" aria-label="About round numbers">i</button>
+                        </span>
+                        <input id="toolRoundBias" type="number" min="0" max="100" step="1" value="18">
+                    </label>
+                    <label class="re-field">
+                        <span>Correlation · %
+                            <button class="re-info-btn" type="button" data-info="lab-correlation" aria-label="About correlation">i</button>
+                        </span>
+                        <input id="toolCorrelation" type="number" min="0" max="100" step="1" value="35">
+                    </label>
+                    <label class="re-field">
+                        <span>Size median
+                            <button class="re-info-btn" type="button" data-info="lab-size" aria-label="About order sizes">i</button>
+                        </span>
+                        <input id="toolSizeMedian" type="number" min="1" step="1" value="18">
+                    </label>
+                    <label class="re-field">
+                        <span>Size sigma</span>
+                        <input id="toolSizeSigma" type="number" min="0" max="3" step="0.1" value="0.9">
+                    </label>
+                </div>
+
+                <div class="re-section-label">PARTICIPANT MIX</div>
+                <div class="re-tool-field-grid re-tool-mix">
+                    <label class="re-field">
+                        <span>Market makers · %
+                            <button class="re-info-btn" type="button" data-info="lab-mix" aria-label="About participant mix">i</button>
+                        </span>
+                        <input id="toolMmMix" type="number" min="0" max="100" step="1" value="55">
+                    </label>
+                    <label class="re-field">
+                        <span>Retail · %</span>
+                        <input id="toolRetailMix" type="number" min="0" max="100" step="1" value="35">
+                    </label>
+                    <label class="re-field">
+                        <span>Institutions · %</span>
+                        <input id="toolInstMix" type="number" min="0" max="100" step="1" value="10">
+                    </label>
+                </div>
+
+                <div class="re-tool-form-actions">
+                    <button id="toolGenerateBtn" class="re-btn re-btn-primary" type="button">
+                        <i class="bi bi-stars"></i> Generate &amp; open session
+                    </button>
+                    <button id="toolDownloadOnlyBtn" class="re-btn" type="button">
+                        <i class="bi bi-download"></i> Workbook only
+                    </button>
+                    <button id="toolCancelBtn" class="re-btn re-btn-danger is-hidden" type="button">
+                        Cancel
+                    </button>
+                </div>
+
+                <div id="toolProgress" class="re-tool-progress is-hidden">
+                    <div class="re-tool-progress-head">
+                        <span id="toolStageText">Queued</span>
+                        <span id="toolProgressPct">0%</span>
+                    </div>
+                    <div class="re-progress"><div id="toolProgressBar" class="re-progress-bar"></div></div>
+                    <p id="toolProgressMessage" class="re-field-hint">Waiting…</p>
+                </div>
+
+                <div id="toolError" class="re-errors is-hidden" role="alert">
+                    <div class="re-errors-title">
+                        <i class="bi bi-exclamation-triangle"></i> Could not generate the workbook
+                    </div>
+                    <p id="toolErrorMessage"></p>
+                </div>
+            </aside>
+
+            <!-- ============================================================
+                 RESULT
+                 ============================================================ -->
+            <section class="re-tool-result">
+                <div id="toolEmpty" class="re-empty-state re-empty-state-large">
+                    <i class="bi bi-stars"></i>
+                    <h3>Configure a market on the left.</h3>
+                    <p>
+                        The generator writes a real <code>.xlsx</code> with the exact order rows,
+                        then the session processor matches it through the same heaps as any upload.
+                    </p>
+                    <div class="re-tool-expectations">
+                        <div><span>1</span> Generate the workbook</div>
+                        <div><span>2</span> Process it as a session</div>
+                        <div><span>3</span> Open the replay</div>
+                    </div>
+                </div>
+
+                <div id="toolResult" class="is-hidden">
+                    <div class="re-tool-result-card">
+                        <div class="re-tool-result-head">
+                            <div>
+                                <span class="re-eyebrow">GENERATED WORKBOOK</span>
+                                <h2 id="toolResultTitle">Workbook ready</h2>
+                                <p id="toolResultMeta" class="re-field-hint"></p>
+                            </div>
+                            <span id="toolResultBadge" class="re-badge">done</span>
+                        </div>
+
+                        <div id="toolResultStats" class="re-tool-result-stats"></div>
+
+                        <div class="re-tool-result-actions">
+                            <a id="toolDownloadBtn" class="re-btn" href="#" download>
+                                <i class="bi bi-file-earmark-spreadsheet"></i> Download .xlsx
+                            </a>
+                            <button id="toolOpenSessionBtn" class="re-btn re-btn-primary" type="button">
+                                <i class="bi bi-cpu"></i> Process as session
+                            </button>
+                        </div>
+
+                        <div class="re-tool-next">
+                            <h3>What happens next?</h3>
+                            <p>
+                                Processing parses the workbook, matches every order against the
+                                per-resource heaps, bulk-saves orders and trades, and writes a
+                                replay timeline. The session page then lets you play, pause, scrub,
+                                and inspect the book at any point.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </div>
+    </main>
+
+    <footer class="re-site-footer">
+        <span>Resource Exchange · order tool</span>
+        <span>Generated data is synthetic and intended for demonstration.</span>
+    </footer>
+</div>
+
+{% include "partials/toast.html" %}
+{% include "partials/info_modal.html" %}
+
+{{ config|json_script:"re-tool-config" }}
+{% endblock %}
+
+{% block scripts %}
+<script type="module" src="{% static 'js/tool.js' %}?v={{ asset_version }}"></script>
+{% endblock %}

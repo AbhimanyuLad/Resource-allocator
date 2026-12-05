@@ -1,4 +1,4 @@
-"""Synthetic order generation for the Data Lab.
+"""Synthetic order generation for the /tool page and generated sessions.
 
 The generator is deliberately pure Python so it can run in a worker thread
 without touching Django models. It produces a normalised list of orders and a
@@ -16,6 +16,7 @@ from pathlib import Path
 import xlsxwriter
 
 from .presets import DEFAULT_PARAMS, PRESETS
+from .timing import wall_clock_ms
 
 BUY = "BUY"
 SELL = "SELL"
@@ -398,9 +399,8 @@ def generate_orders(
                     LabOrder(
                         row_number=0,
                         timestamp=start + timedelta(microseconds=seed_index),
-                        timestamp_ms=int(
-                            (start + timedelta(microseconds=seed_index)).timestamp()
-                            * 1000
+                        timestamp_ms=wall_clock_ms(
+                            start + timedelta(microseconds=seed_index)
                         ),
                         customer_code=rng.choice(PROFILE_PARTICIPANTS["market_maker"]),
                         resource=resource.name,
@@ -515,7 +515,7 @@ def generate_orders(
             LabOrder(
                 row_number=0,
                 timestamp=timestamp,
-                timestamp_ms=int(timestamp.timestamp() * 1000),
+                timestamp_ms=wall_clock_ms(timestamp),
                 customer_code=rng.choice(PROFILE_PARTICIPANTS[profile]),
                 resource=name,
                 side=side,
@@ -703,8 +703,8 @@ def write_orders_workbook(
         readme_ws.write_string(
             row,
             1,
-            "Synthetic data. Load small files in Live Exchange or analyze "
-            "large files in the Data Lab.",
+            "Synthetic data. Upload this workbook as a session or open it "
+            "from the order tool.",
         )
     finally:
         workbook.close()

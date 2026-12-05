@@ -40,6 +40,31 @@ export class MinHeap {
         this.items = [];
     }
 
+    /**
+     * Remove a known node and restore the heap invariant.
+     *
+     * The replay client normally only fills the root of the opposite heap,
+     * exactly like the matching engine. This method is a defensive fallback
+     * for a resting order that is not currently at the root.
+     */
+    remove(node) {
+        const index = this.items.indexOf(node);
+        if (index === -1) return false;
+        const last = this.items.pop();
+        if (index < this.items.length) {
+            this.items[index] = last;
+            this.#bubbleDown(index);
+            this.#bubbleUp(index);
+        }
+        return true;
+    }
+
+    heapify() {
+        for (let index = (this.items.length >> 1) - 1; index >= 0; index -= 1) {
+            this.#bubbleDown(index);
+        }
+    }
+
     toSorted() {
         return [...this.items].sort(this.compare);
     }
