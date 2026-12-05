@@ -1,69 +1,68 @@
-# ---------------------------------------------------------------------------
-# Python
-# ---------------------------------------------------------------------------
+# --- local ---
+.note/**
+
+# --- Python ---
 __pycache__/
 *.py[cod]
 *$py.class
 *.so
 .Python
 build/
+develop-eggs/
 dist/
-*.egg-info/
+downloads/
+eggs/
 .eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
 
-# ---------------------------------------------------------------------------
-# Virtual environments
-# ---------------------------------------------------------------------------
-.venv/
-venv/
+# --- Virtual Environments ---
+.env
+.venv
 env/
-resource-env/
+venv/
 ENV/
+env.bak/
+venv.bak/
 
-# ---------------------------------------------------------------------------
-# Django
-# ---------------------------------------------------------------------------
+# --- Django Specific ---
 *.log
+local_settings.py
 db.sqlite3
 db.sqlite3-journal
-*.sqlite3
-staticfiles/
 media/
+staticfiles/
+static_collected/
 
-# ---------------------------------------------------------------------------
-# Environment / secrets
-# ---------------------------------------------------------------------------
+# --- Environment & Secrets ---
 .env
-.env.*
-!.env.example
+.env.local
+.env.*.local
 
-# ---------------------------------------------------------------------------
-# Testing, linting, type-checking
-# ---------------------------------------------------------------------------
-.pytest_cache/
+# --- Unit Testing & Coverage ---
+htmlcov/
+.tox/
+.nox/
 .coverage
 .coverage.*
-htmlcov/
-.mypy_cache/
-.ruff_cache/
+.cache
+nosetests.xml
+coverage.xml
+*.cover
+.hypothesis/
+.pytest_cache/
 
-# ---------------------------------------------------------------------------
-# Editors and OS junk
-# ---------------------------------------------------------------------------
+# --- IDEs & Editors ---
 .vscode/
 .idea/
 *.swp
 *.swo
-.DS_Store
-Thumbs.db
-desktop.ini
-
-# ---------------------------------------------------------------------------
-# Excel lock files (keep real .xlsx samples tracked)
-# ---------------------------------------------------------------------------
-~$*.xlsx
-
-# ---------------------------------------------------------------------------
-# Node (only needed if the dashboard ever gets a build step)
-# ---------------------------------------------------------------------------
-node_modules/
